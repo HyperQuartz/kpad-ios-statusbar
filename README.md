@@ -8,7 +8,7 @@
 
 ## 与原生 HyperOS 4 / iPadOS 对比
 
-| 区域 / 项目 | 原生 HyperOS 4 | `kpad-ios-statusbar v1.0.0` | iPadOS 16–18 |
+| 区域 / 项目 | 原生 HyperOS 4 | `kpad-ios-statusbar v1.0.1` | iPadOS 16–18 |
 | :--- | :--- | :--- | :--- |
 | **左侧时间与日期** | Regular 460，较松散 | **`12.6dp` `Semibold (600)`**（SF Pro + 苹方），紧致间距 | Semibold，紧致间距 |
 | **左侧通知图标** | 默认显示多个 App 小图标 | **默认隐藏**（`status_bar_show_notification_icon=0`） | 顶栏无通知图标 |
@@ -36,7 +36,7 @@
    - `module/post-fs-data.sh` 在 SukiSU 下通过 `tmpfs` Magic Mount 将 `KpadIosStatusBarOverlay.apk` 安全挂载到 `/product/overlay`。
 2. **Zygisk 注入 (`src/statusbar_ios.cpp`)**：
    - 仅注入 `com.android.systemui`（其余进程立刻 `DLCLOSE_MODULE_LIBRARY`）。
-   - 使用 API 29+ `Typeface.CustomFallbackBuilder` 直接组合 `/product/fonts/SFProText-VF.ttf`（`'wght' 600`）与 `/product/fonts/PingFangSC-Semibold.ttf`，在主题/深浅色/布局刷新后低频自检保持 `Semibold (600)` 字重。
+   - 使用 API 29+ `Typeface.CustomFallbackBuilder` 直接组合 `/product/fonts/SFProText-VF.ttf`（`'wght' 600`）与 `/product/fonts/PingFangSC-Semibold.ttf`，在主题/深浅色/布局刷新后低频自检保持 `Semibold (600)` 字重，并自动跳过通知中心/QS 头部时钟（`MiuiNotificationHeaderClock` / `big_time` / `date_time`）以避免与 `NotificationHeaderExpandController` 字重过渡冲突。
    - 自动识别 `mBatteryStyle`：内置样式（`style=1`）保持 LTR 令充电闪电位于电池右侧；若切换回外置样式（`style=3`）则自动置 `100%` 于电池左侧。
 
 ---
@@ -59,7 +59,7 @@ adb shell su -c "setprop debug.kpad.sb.order 1"
 ## 构建、安装与卸载
 
 ```bash
-# 1. 编译 RRO APK 与 arm64-v8a Zygisk .so，打包 dist/kpad-ios-statusbar-v1.0.0.zip
+# 1. 编译 RRO APK 与 arm64-v8a Zygisk .so，打包 dist/kpad-ios-statusbar-v1.0.1.zip
 bash tools/build.sh
 
 # 2. 通过 ksud/magisk 刷入并自动设置推荐状态栏开关后重启

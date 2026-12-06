@@ -451,8 +451,13 @@ void patch_views(JNIEnv *env, int do_order) {
         }
     }
 
-    // 2. Patch MiuiClock instances (Semibold 600)
+    // 2. Patch MiuiClock instances (Semibold 600), skipping notification/QS header clocks
     jclass clk_ctrl_cls = load("com.android.systemui.statusbar.policy.MiuiStatusBarClockController");
+    jclass header_clk_cls = load("com.android.systemui.statusbar.views.MiuiNotificationHeaderClock");
+    jmethodID v_get_id = env->GetMethodID(view_cls, "getId", "()I");
+    jmethodID res_entry_name =
+        env->GetMethodID(res_cls, "getResourceEntryName", "(I)Ljava/lang/String;");
+    if (env->ExceptionCheck()) env->ExceptionClear();
     if (clk_ctrl_cls) {
         jobject clk_ctrl = env->CallObjectMethod(sdep, get_dep_mid, clk_ctrl_cls);
         if (clk_ctrl && !env->ExceptionCheck()) {
@@ -464,6 +469,41 @@ void patch_views(JNIEnv *env, int do_order) {
                 for (jint i = 0; i < n; ++i) {
                     jobject clk = env->CallObjectMethod(clks, list_get, i);
                     if (clk && env->IsInstanceOf(clk, tv_cls)) {
+                        bool skip = (header_clk_cls && env->IsInstanceOf(clk, header_clk_cls));
+                        if (!skip && v_get_id && res_entry_name) {
+                            jint vid = env->CallIntMethod(clk, v_get_id);
+                            if (!env->ExceptionCheck() && vid != -1) {
+                                jobject res = env->CallObjectMethod(clk, v_get_res);
+                                if (res && !env->ExceptionCheck()) {
+                                    auto jname = reinterpret_cast<jstring>(
+                                        env->CallObjectMethod(res, res_entry_name, vid));
+                                    if (env->ExceptionCheck()) {
+                                        env->ExceptionClear();
+                                        jname = nullptr;
+                                    }
+                                    if (jname) {
+                                        const char *ename = env->GetStringUTFChars(jname, nullptr);
+                                        if (ename) {
+                                            if (strcmp(ename, "big_time") == 0 ||
+                                                strcmp(ename, "date_time") == 0) {
+                                                skip = true;
+                                            }
+                                            env->ReleaseStringUTFChars(jname, ename);
+                                        }
+                                        env->DeleteLocalRef(jname);
+                                    }
+                                } else if (env->ExceptionCheck()) {
+                                    env->ExceptionClear();
+                                }
+                                if (res) env->DeleteLocalRef(res);
+                            } else if (env->ExceptionCheck()) {
+                                env->ExceptionClear();
+                            }
+                        }
+                        if (skip) {
+                            env->DeleteLocalRef(clk);
+                            continue;
+                        }
                         ++clk_cnt;
                         jobject cur_tf = env->CallObjectMethod(clk, tv_get_tf);
                         if (!cur_tf || !env->IsSameObject(cur_tf, g_semibold_tf)) {
