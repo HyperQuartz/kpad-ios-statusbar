@@ -1,0 +1,14 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.kpad.ios.statusbar.overlay"
+    android:versionCode="1"
+    android:versionName="0.1.0">
+    <uses-sdk android:minSdkVersion="35" android:targetSdkVersion="36" />
+    <overlay
+        android:targetPackage="com.android.systemui"
+        android:isStatic="true"
+        android:priority="100" />
+    <application
+        android:label="KPadIosStatusBarOverlay"
+        android:hasCode="false"
+        android:extractNativeLibs="false" />
+</manifest>

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="status_bar_wifi_standard_width">0dp</dimen>
+    <dimen name="status_bar_wifi_standard_height">0dp</dimen>
+    <dimen name="statusbar_wifi_standard_size">0dp</dimen>
+    <dimen name="statusbar_wifi_generation_size">0sp</dimen>
+
+    <dimen name="status_bar_clock_size_new">12.6dp</dimen>
+    <dimen name="status_bar_clock_size">12.6dp</dimen>
+    <dimen name="status_bar_battery_percent_size">12.6dp</dimen>
+    <dimen name="battery_percent_mark_view_text_size">12.6dp</dimen>
+    <dimen name="battery_percent_mark_view_padding_top">0dp</dimen>
+    <dimen name="battery_percent_mark_view_padding_bottom">0dp</dimen>
+    <dimen name="status_bar_icon_height">20.0dp</dimen>
+
+    <dimen name="hollow_battery_level_tranX">2.6dp</dimen>
+    <dimen name="hollow_battery_meter_corner_radius_tranX">-21.4dp</dimen>
+    <dimen name="hollow_battery_meter_charge_width">7.0dp</dimen>
+    <dimen name="statusbar_battery_digit_size">9.4dp</dimen>
+
+    <dimen name="pad_clock_padding_start">2.0dp</dimen>
+    <dimen name="pad_clock_padding_end">2.0dp</dimen>
+    <dimen name="status_bar_padding_start">8.0dp</dimen>
+    <dimen name="status_bar_padding_end">8.0dp</dimen>
+</resources>

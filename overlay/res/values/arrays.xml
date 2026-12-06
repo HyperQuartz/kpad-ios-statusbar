@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="config_statusBarIcons">
+        <item>handle</item>
+        <item>network_speed</item>
+        <item>mikey</item>
+        <item>privacy_mode</item>
+        <item>nfc</item>
+        <item>missed_call</item>
+        <item>managed_profile</item>
+        <item>second_space</item>
+        <item>ime</item>
+        <item>stealth</item>
+        <item>tty</item>
+        <item>handle_battery</item>
+        <item>dist_compute</item>
+        <item>camera</item>
+        <item>glasses</item>
+        <item>car</item>
+        <item>tv</item>
+        <item>pc</item>
+        <item>pad</item>
+        <item>phone</item>
+        <item>sound_box_group</item>
+        <item>stereo</item>
+        <item>sound_box_screen</item>
+        <item>sound_box</item>
+        <item>mute</item>
+        <item>micphone</item>
+        <item>volume</item>
+        <item>alarm_clock</item>
+        <item>cast</item>
+        <item>headset</item>
+        <item>wireless_headset</item>
+        <item>bluetooth</item>
+        <item>bluetooth_handsfree_battery</item>
+        <item>gps</item>
+        <item>location</item>
+        <item>zen</item>
+        <item>ethernet</item>
+        <item>hotspot</item>
+        <item>vpn</item>
+        <item>hd</item>
+        <item>airplane</item>
+        <item>mobile</item>
+        <item>demo_mobile</item>
+        <item>no_sim</item>
+        <item>wifi</item>
+        <item>demo_wifi</item>
+    </string-array>
+</resources>

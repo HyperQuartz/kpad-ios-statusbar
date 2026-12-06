@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="status_bar_battery_charging">#ff34c759</color>
+    <color name="battery_indicator">#ff34c759</color>
+    <color name="status_bar_battery_low">#ffff3b30</color>
+    <color name="status_bar_battery_power_save">#ffffcc00</color>
+    <color name="light_mode_icon_color_single_tone">#ffffffff</color>
+    <color name="dark_mode_icon_color_single_tone">#ff000000</color>
+</resources>

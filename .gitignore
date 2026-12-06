@@ -1,0 +1,11 @@
+build/
+dist/
+overlay/res/drawable/
+*.zip
+*.apk
+*.idsig
+*.jks
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
