@@ -1,6 +1,6 @@
 id=kpad_ios_statusbar
 name=K Pad iOS Status Bar
-version=v1.0.1
-versionCode=11
-author=kpad
-description=HyperOS 4 平板状态栏真 iOS/iPadOS 风格化：数字内置 iOS 16–18 圆角胶囊电池 + 独立正极帽、全套同轴 20dp Apple SF Symbols 状态栏图标（Wi-Fi/VPN/勿扰/定位/飞行模式/热点/耳机/投屏/闹钟/静音）、左侧时钟/日期 Semibold (600)。
+version=v2.0.0
+versionCode=200
+author=local
+description=HyperOS 4 (Android 16) 平板状态栏真 iOS/iPadOS 风格化：数字内置 iOS 16–18 圆角胶囊电池 + 独立正极帽、全套同轴 20dp Apple SF Symbols 状态栏图标、左侧时钟/日期 Semibold (600)；采用递归 tmpfs Magic Mount 与非空校验，安全兼容多模块叠挂。

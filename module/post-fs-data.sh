@@ -23,7 +23,7 @@ MNT_OK=0
 MIRROR=/dev/.kpad_po_orig
 rm -rf "$MIRROR" 2>/dev/null
 mkdir -p "$MIRROR"
-if mount --bind /product/overlay "$MIRROR"; then
+if mount --rbind /product/overlay "$MIRROR" 2>/dev/null || mount --bind /product/overlay "$MIRROR"; then
     make_private "$MIRROR"
     priv_rc=$?
     if [ "$priv_rc" -eq 0 ] && mount -t tmpfs -o mode=0755,size=16m tmpfs /product/overlay; then
@@ -39,12 +39,12 @@ if mount --bind /product/overlay "$MIRROR"; then
                 mkdir -p "/product/overlay/$base"
                 chmod 0755 "/product/overlay/$base"
                 chcon u:object_r:system_file:s0 "/product/overlay/$base" 2>/dev/null
-                mount --bind "$f" "/product/overlay/$base"
+                mount --rbind "$f" "/product/overlay/$base" 2>/dev/null || mount --bind "$f" "/product/overlay/$base"
             else
                 touch "/product/overlay/$base"
                 chmod 0644 "/product/overlay/$base"
                 chcon u:object_r:system_file:s0 "/product/overlay/$base" 2>/dev/null
-                mount --bind "$f" "/product/overlay/$base"
+                mount --rbind "$f" "/product/overlay/$base" 2>/dev/null || mount --bind "$f" "/product/overlay/$base"
             fi
         done
 
@@ -55,7 +55,7 @@ if mount --bind /product/overlay "$MIRROR"; then
         umount -l "$MIRROR" 2>/dev/null
         rmdir "$MIRROR" 2>/dev/null
         mount -o remount,ro /product/overlay 2>/dev/null
-        if [ -r /product/overlay/KpadIosStatusBarOverlay.apk ] && [ -r /product/overlay/DevicesOverlay.apk ]; then
+        if [ -s /product/overlay/KpadIosStatusBarOverlay.apk ] && [ -s /product/overlay/DevicesOverlay.apk ]; then
             MNT_OK=1
             echo "tmpfs magic-mount /product/overlay ok"
         else

@@ -145,7 +145,7 @@ cd "$ROOT"
 "$STRIP" --strip-unneeded "build/zygisk/arm64-v8a.so"
 echo "built: $ROOT/build/zygisk/arm64-v8a.so ($(stat -c %s "$ROOT/build/zygisk/arm64-v8a.so") bytes)"
 
-PROP_VER="$(sed -n 's/^version=//p' "$ROOT/module/module.prop" | head -n 1 || echo "v1.0.0")"
+PROP_VER="$(sed -n 's/^version=//p' "$ROOT/module/module.prop" | head -n 1 || echo "v2.0.0")"
 OUT_ZIP="$(to_host_path "$ROOT/dist/kpad-ios-statusbar-${PROP_VER}.zip")"
 
 "$PY_CMD" - "$ROOT_W" "$OUT_ZIP" <<'PY'
@@ -165,6 +165,7 @@ def add_file(zf, src_path, arcname, mode=0o644):
 
 with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
     add_file(zf, os.path.join(root, "module", "module.prop"), "module.prop", 0o644)
+    add_file(zf, os.path.join(root, "module", "customize.sh"), "customize.sh", 0o644)
     add_file(zf, os.path.join(root, "module", "post-fs-data.sh"), "post-fs-data.sh", 0o755)
     add_file(zf, os.path.join(root, "module", "uninstall.sh"), "uninstall.sh", 0o755)
     add_file(
