@@ -23,7 +23,7 @@
 | **屏幕参数** | `3008 × 1880`（横屏）/ `1880 × 3008`（竖屏），`403 ppi` |
 | **系统版本** | `HyperOS 4.0.4.0.XAKCNXM.D02` · `Android 16`（SDK 36）· 内核 `6.12.69-android16` |
 | **Root 与注入** | `SukiSU v3.0.0 (LKM)` + `NyaZygisk v2.5` |
-| **联动模块** | 推荐搭配 [kpad-ios-fonts](https://github.com/MakeHyperLikeIos/kpad-ios-fonts)（`v2.0.0` 提供 `SFProText-VF.ttf` 与 `PingFangSC-Semibold.ttf` 字体源） |
+| **联动模块** | 推荐搭配 [kpad-ios-fonts](https://github.com/HyperQuartz/kpad-ios-fonts)（`v2.0.0` 提供 `SFProText-VF.ttf` 与 `PingFangSC-Semibold.ttf` 字体源） |
 
 ---
 
@@ -61,7 +61,7 @@
 
 ## 📦 安装使用
 
-前往 [Releases (v2.0.0)](https://github.com/MakeHyperLikeIos/kpad-ios-statusbar/releases/tag/v2.0.0) 下载 `kpad-ios-statusbar-v2.0.0.zip` 与 `install.sh`：
+前往 [Releases (v2.0.0)](https://github.com/HyperQuartz/kpad-ios-statusbar/releases/tag/v2.0.0) 下载 `kpad-ios-statusbar-v2.0.0.zip` 与 `install.sh`：
 
 - **方式一：电脑端一键刷入**（需连接 `adb` 且已授权 Root，自动下发推荐状态栏开关）
   ```bash
@@ -88,17 +88,17 @@
 
 ---
 
-## 🧩 MakeHyperLikeIos 全家桶联动生态
+## 🧩 HyperQuartz 全家桶联动生态
 
 本系列共 5 个原生模块专为 **REDMI K Pad 2（HyperOS 4 / Android 16）** 协同设计，互不冲突，可按需搭配使用：
 
 | 模块 | 版本 | 负责范围与联动说明 |
 |---|---|---|
-| [kpad-ipados-grid](https://github.com/MakeHyperLikeIos/kpad-ipados-grid) | `v2.0.0` | 横屏 `6×5` 居中收拢、竖屏 `5×6`、Dock 高度/间距/同心圆角、抽屉箭头隐藏、标签 `12 dp / w600` |
-| [kpad-ios-glass](https://github.com/MakeHyperLikeIos/kpad-ios-glass) | `v2.0.0` | iPadOS 26 Liquid Glass 原生着色器（锁屏/控制中心/通知中心 HWUI + 桌面 Dock/文件夹 HyOS Vulkan） |
-| [kpad-ios-fonts](https://github.com/MakeHyperLikeIos/kpad-ios-fonts) | `v2.0.0` | SF Pro Text VF + 苹方 SC 全 7 档字重（为 `grid` 桌面标签与 `statusbar` 时间提供 `Semibold 600` 字体源） |
-| **[kpad-ios-statusbar](https://github.com/MakeHyperLikeIos/kpad-ios-statusbar)** | `v2.0.0` | **（当前仓库）** iOS 圆角胶囊电池 + 115 个同轴 SF Symbols 状态栏图标 + `Semibold 600` 时钟/日期 |
-| [kpad-wallpaper-crop](https://github.com/MakeHyperLikeIos/kpad-wallpaper-crop) | `v2.0.0` | 竖屏 `1880×3008` 原生分辨率壁纸、横竖屏独立焦点/缩放与 `12 ms` 旋转零跳变 |
+| [kpad-ipados-grid](https://github.com/HyperQuartz/kpad-ipados-grid) | `v2.0.0` | 横屏 `6×5` 居中收拢、竖屏 `5×6`、Dock 高度/间距/同心圆角、抽屉箭头隐藏、标签 `12 dp / w600` |
+| [kpad-ios-glass](https://github.com/HyperQuartz/kpad-ios-glass) | `v2.0.0` | iPadOS 26 Liquid Glass 原生着色器（锁屏/控制中心/通知中心 HWUI + 桌面 Dock/文件夹 HyOS Vulkan） |
+| [kpad-ios-fonts](https://github.com/HyperQuartz/kpad-ios-fonts) | `v2.0.0` | SF Pro Text VF + 苹方 SC 全 7 档字重（为 `grid` 桌面标签与 `statusbar` 时间提供 `Semibold 600` 字体源） |
+| **[kpad-ios-statusbar](https://github.com/HyperQuartz/kpad-ios-statusbar)** | `v2.0.0` | **（当前仓库）** iOS 圆角胶囊电池 + 115 个同轴 SF Symbols 状态栏图标 + `Semibold 600` 时钟/日期 |
+| [kpad-wallpaper-crop](https://github.com/HyperQuartz/kpad-wallpaper-crop) | `v2.0.0` | 竖屏 `1880×3008` 原生分辨率壁纸、横竖屏独立焦点/缩放与 `12 ms` 旋转零跳变 |
 
 ---
 
