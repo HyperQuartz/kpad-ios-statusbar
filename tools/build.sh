@@ -34,18 +34,23 @@ if [ -x "$BUILD_TOOLS/aapt2.exe" ]; then
   AAPT2="$BUILD_TOOLS/aapt2.exe"
   ZIPALIGN="$BUILD_TOOLS/zipalign.exe"
   APKSIGNER="$BUILD_TOOLS/apksigner.bat"
+  D8="$BUILD_TOOLS/d8.bat"
 else
   AAPT2="$BUILD_TOOLS/aapt2"
   ZIPALIGN="$BUILD_TOOLS/zipalign"
   APKSIGNER="$BUILD_TOOLS/apksigner"
+  D8="$BUILD_TOOLS/d8"
 fi
 
 if [ -n "${JAVA_HOME:-}" ] && [ -x "${JAVA_HOME}/bin/keytool.exe" ]; then
   KEYTOOL="${JAVA_HOME}/bin/keytool.exe"
+  JAVAC="${JAVA_HOME}/bin/javac.exe"
 elif [ -n "${JAVA_HOME:-}" ] && [ -x "${JAVA_HOME}/bin/keytool" ]; then
   KEYTOOL="${JAVA_HOME}/bin/keytool"
+  JAVAC="${JAVA_HOME}/bin/javac"
 else
   KEYTOOL="$(command -v keytool)"
+  JAVAC="$(command -v javac)"
 fi
 
 detect_ndk() {
@@ -100,7 +105,13 @@ ALIGNED_APK="$(to_host_path "$ROOT/build/aligned.apk")"
 KEYSTORE="$(to_host_path "$ROOT/build/debug.jks")"
 OUT_APK="$(to_host_path "$ROOT/build/KpadIosStatusBarOverlay.apk")"
 
-rm -f "$ROOT/build/res.zip" "$ROOT/build/unsigned.apk" "$ROOT/build/aligned.apk" "$ROOT/build/KpadIosStatusBarOverlay.apk"
+CC_RES_ZIP="$(to_host_path "$ROOT/build/cc_res.zip")"
+CC_UNSIGNED_APK="$(to_host_path "$ROOT/build/cc_unsigned.apk")"
+CC_ALIGNED_APK="$(to_host_path "$ROOT/build/cc_aligned.apk")"
+CC_OUT_APK="$(to_host_path "$ROOT/build/KpadIosControlCenterOverlay.apk")"
+
+rm -f "$ROOT/build/res.zip" "$ROOT/build/unsigned.apk" "$ROOT/build/aligned.apk" "$ROOT/build/KpadIosStatusBarOverlay.apk" \
+      "$ROOT/build/cc_res.zip" "$ROOT/build/cc_unsigned.apk" "$ROOT/build/cc_aligned.apk" "$ROOT/build/KpadIosControlCenterOverlay.apk"
 
 "$AAPT2" compile --dir "$(to_host_path "$ROOT/overlay/res")" -o "$RES_ZIP"
 "$AAPT2" link \
@@ -130,13 +141,54 @@ fi
 "$APKSIGNER" verify "$OUT_APK"
 echo "verified APK: $OUT_APK"
 
+"$AAPT2" compile --dir "$(to_host_path "$ROOT/overlay_cc/res")" -o "$CC_RES_ZIP"
+"$AAPT2" link \
+  -I "$PLATFORM_JAR_W" \
+  --manifest "$(to_host_path "$ROOT/overlay_cc/AndroidManifest.xml")" \
+  --auto-add-overlay \
+  -o "$CC_UNSIGNED_APK" \
+  "$CC_RES_ZIP"
+
+"$ZIPALIGN" -f -p 4 "$CC_UNSIGNED_APK" "$CC_ALIGNED_APK"
+
+"$APKSIGNER" sign \
+  --ks "$KEYSTORE" \
+  --ks-pass pass:android \
+  --key-pass pass:android \
+  --out "$CC_OUT_APK" \
+  "$CC_ALIGNED_APK"
+
+"$APKSIGNER" verify "$CC_OUT_APK"
+echo "verified APK: $CC_OUT_APK"
+
 cd "$ROOT"
+rm -rf "$ROOT/build/java_cls" "$ROOT/build/java_dex"
+mkdir -p "$ROOT/build/java_cls" "$ROOT/build/java_dex"
+"$JAVAC" -source 8 -target 8 -encoding UTF-8 -cp "$PLATFORM_JAR_W" \
+  -d "$(to_host_path "$ROOT/build/java_cls")" \
+  "$(to_host_path "$ROOT/src/java/KpadLsDateFilter.java")"
+"$D8" --min-api 26 --output "$(to_host_path "$ROOT/build/java_dex")" \
+  "$(to_host_path "$ROOT/build/java_cls/KpadLsDateFilter.class")"
+"$PY_CMD" - "$(to_host_path "$ROOT/build/java_dex/classes.dex")" "$(to_host_path "$ROOT/build/ls_date_filter_dex.h")" <<'PY'
+import sys
+dex_path, hdr_path = sys.argv[1], sys.argv[2]
+data = open(dex_path, "rb").read()
+with open(hdr_path, "w", encoding="utf-8") as f:
+    f.write("#pragma once\n#include <cstdint>\n\nstatic const uint8_t kLsDateFilterDex[] = {\n")
+    for i in range(0, len(data), 16):
+        chunk = ", ".join(f"0x{b:02x}" for b in data[i:i+16])
+        f.write(f"    {chunk},\n")
+    f.write("};\n")
+print(f"generated {hdr_path} ({len(data)} bytes)")
+PY
+
 "$CXX" \
   --target=aarch64-linux-android26 \
   -shared -fPIC -O2 -std=c++17 \
   -ffunction-sections -fdata-sections \
   -Wall -Wextra \
   -I"src" \
+  -I"build" \
   "src/statusbar_ios.cpp" \
   -o "build/zygisk/arm64-v8a.so" \
   -llog -static-libstdc++ \
@@ -172,6 +224,12 @@ with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         zf,
         os.path.join(root, "build", "KpadIosStatusBarOverlay.apk"),
         "files/KpadIosStatusBarOverlay.apk",
+        0o644,
+    )
+    add_file(
+        zf,
+        os.path.join(root, "build", "KpadIosControlCenterOverlay.apk"),
+        "files/KpadIosControlCenterOverlay.apk",
         0o644,
     )
     add_file(

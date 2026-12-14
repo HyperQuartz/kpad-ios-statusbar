@@ -1,6 +1,7 @@
 #!/system/bin/sh
 MODDIR=${0%/*}
 SRC="$MODDIR/files/KpadIosStatusBarOverlay.apk"
+SRC_CC="$MODDIR/files/KpadIosControlCenterOverlay.apk"
 LOG=/data/local/tmp/kpad_ios_statusbar_boot.log
 
 if [ -f "$LOG" ] && [ "$(wc -c < "$LOG" 2>/dev/null || echo 0)" -gt 32768 ]; then
@@ -32,6 +33,7 @@ if mount --rbind /product/overlay "$MIRROR" 2>/dev/null || mount --bind /product
             [ -e "$f" ] || [ -L "$f" ] || continue
             base=${f##*/}
             [ "$base" = "KpadIosStatusBarOverlay.apk" ] && continue
+            [ "$base" = "KpadIosControlCenterOverlay.apk" ] && continue
             if [ -L "$f" ]; then
                 ln -s "$(readlink "$f")" "/product/overlay/$base"
                 chcon -h u:object_r:system_file:s0 "/product/overlay/$base" 2>/dev/null
@@ -52,10 +54,16 @@ if mount --rbind /product/overlay "$MIRROR" 2>/dev/null || mount --bind /product
         chmod 0644 /product/overlay/KpadIosStatusBarOverlay.apk
         chcon u:object_r:system_file:s0 /product/overlay/KpadIosStatusBarOverlay.apk 2>/dev/null
 
+        if [ -s "$SRC_CC" ]; then
+            cp -f "$SRC_CC" /product/overlay/KpadIosControlCenterOverlay.apk
+            chmod 0644 /product/overlay/KpadIosControlCenterOverlay.apk
+            chcon u:object_r:system_file:s0 /product/overlay/KpadIosControlCenterOverlay.apk 2>/dev/null
+        fi
+
         umount -l "$MIRROR" 2>/dev/null
         rmdir "$MIRROR" 2>/dev/null
         mount -o remount,ro /product/overlay 2>/dev/null
-        if [ -s /product/overlay/KpadIosStatusBarOverlay.apk ] && [ -s /product/overlay/DevicesOverlay.apk ]; then
+        if [ -s /product/overlay/KpadIosStatusBarOverlay.apk ] && [ -s /product/overlay/KpadIosControlCenterOverlay.apk ] && [ -s /product/overlay/DevicesOverlay.apk ]; then
             MNT_OK=1
             echo "tmpfs magic-mount /product/overlay ok"
         else

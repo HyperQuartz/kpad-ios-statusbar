@@ -14,7 +14,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <vector>
 
+#include "ls_date_filter_dex.h"
 #include "zygisk.hpp"
 
 #define LOG_TAG "KPAD_SB"
@@ -59,12 +61,176 @@ using PFN_println_native = jint (*)(JNIEnv *, jclass, jint, jint, jstring, jstri
 PFN_println_native orig_println_native = nullptr;
 
 std::atomic<bool> g_busy{false};
+bool g_is_systemui = false;
+bool g_is_aod = false;
 bool g_tf_patched = false;
 jobject g_semibold_tf = nullptr;
+jobject g_ls_date_tf = nullptr;
+int g_ls_date_wght = -1;
 int64_t g_last_sweep_ms = 0;
+jclass g_ls_filter_cls = nullptr;
+jmethodID g_ls_filter_ctor = nullptr;
+jmethodID g_ls_filter_upd = nullptr;
+bool g_ls_filter_init_tried = false;
 int64_t g_first_hit_ms = 0;
 
+jobject g_app_cl = nullptr;
+jmethodID g_cl_load_cls = nullptr;
+
+struct SbJniCache {
+    bool core_init = false;
+    bool sysui_init = false;
+    bool ls_init = false;
+
+    jstring tnum_str = nullptr;
+    jstring jfmt_gz = nullptr;
+    jstring jfmt_ln = nullptr;
+
+    jclass list_cls = nullptr;
+    jmethodID list_size = nullptr;
+    jmethodID list_get = nullptr;
+
+    jclass tv_cls = nullptr;
+    jmethodID tv_get_tf = nullptr;
+    jmethodID tv_set_tf = nullptr;
+    jmethodID tv_get_ff = nullptr;
+    jmethodID tv_set_ff = nullptr;
+    jmethodID tv_get_text = nullptr;
+    jmethodID tv_set_text = nullptr;
+    jmethodID tv_get_sz = nullptr;
+    jmethodID tv_set_sz = nullptr;
+    jmethodID tv_get_filters = nullptr;
+    jmethodID tv_set_filters = nullptr;
+
+    jclass view_cls = nullptr;
+    jmethodID v_get_ld = nullptr;
+    jmethodID v_set_ld = nullptr;
+    jmethodID v_req_layout = nullptr;
+    jmethodID v_set_pad = nullptr;
+    jmethodID v_get_res = nullptr;
+    jmethodID v_get_ctx = nullptr;
+    jmethodID v_get_id = nullptr;
+    jmethodID v_get_vis = nullptr;
+    jmethodID v_inv = nullptr;
+
+    jclass vg_cls = nullptr;
+    jmethodID vg_count = nullptr;
+    jmethodID vg_child = nullptr;
+
+    jclass res_cls = nullptr;
+    jmethodID res_dm = nullptr;
+    jmethodID res_entry_name = nullptr;
+
+    jclass dm_cls = nullptr;
+    jfieldID dm_density = nullptr;
+
+    jclass cs_cls = nullptr;
+    jmethodID cs_tostr = nullptr;
+
+    jclass csl_cls = nullptr;
+    jmethodID csl_val = nullptr;
+
+    jclass dr_cls = nullptr;
+    jmethodID dr_tint = nullptr;
+
+    jclass iv_cls = nullptr;
+    jmethodID iv_tint = nullptr;
+
+    jclass paint_cls = nullptr;
+    jmethodID p_get_tf = nullptr;
+    jmethodID p_set_tf = nullptr;
+    jmethodID p_set_ff = nullptr;
+    jmethodID p_get_col = nullptr;
+
+    jclass if_cls = nullptr;
+    jclass sys_cls = nullptr;
+    jmethodID sys_idhash = nullptr;
+
+    // SystemUI controllers & views
+    jclass dep_cls = nullptr;
+    jfieldID sdep_fid = nullptr;
+    jmethodID get_dep_mid = nullptr;
+    jobject sdep = nullptr;
+
+    jclass bat_ctrl_cls = nullptr;
+    jclass bat_iface = nullptr;
+    jobject bat_ctrl = nullptr;
+    jfieldID cb_fid = nullptr;
+
+    jclass bat_view_cls = nullptr;
+    jfieldID style_fid = nullptr;
+    jfieldID dig_fid = nullptr;
+    jfieldID pct_cont_fid = nullptr;
+    jfieldID pct_tv_fid = nullptr;
+    jfieldID mark_tv_fid = nullptr;
+    jfieldID hollow_fid = nullptr;
+
+    bool hollow_init = false;
+    jclass hollow_cls = nullptr;
+    jfieldID f_lvl = nullptr;
+    jfieldID f_chg = nullptr;
+    jfieldID f_qchg = nullptr;
+    jfieldID f_ps = nullptr;
+    jfieldID f_low = nullptr;
+    jfieldID f_ut = nullptr;
+    jfieldID f_lcol = nullptr;
+    jfieldID f_lwhite = nullptr;
+    jfieldID f_tp = nullptr;
+    jfieldID f_sbg = nullptr;
+    jmethodID m_upd = nullptr;
+    jmethodID m_upd2 = nullptr;
+
+    jclass clk_ctrl_cls = nullptr;
+    jobject clk_ctrl = nullptr;
+    jfieldID cl_fid = nullptr;
+    jclass miui_clk_cls = nullptr;
+    jfieldID clk_mode_fid = nullptr;
+    jmethodID clk_set_mode_mid = nullptr;
+    jclass header_clk_cls = nullptr;
+
+    jclass priv_iface = nullptr;
+    jclass priv_impl_cls = nullptr;
+    jobject priv_ctrl = nullptr;
+    jfieldID pi_fid = nullptr;
+    jclass pi_cls = nullptr;
+    jfieldID types_fid = nullptr;
+    jfieldID dot_col_fid = nullptr;
+    jfieldID cc_col_fid = nullptr;
+    jfieldID flares_fid = nullptr;
+    jclass fl_cls = nullptr;
+    jfieldID dot_iv_fid = nullptr;
+    jmethodID upd_mid = nullptr;
+
+    // Lockscreen / AOD
+    jclass cta_cls = nullptr;
+    jclass wmg_cls = nullptr;
+    jmethodID wmg_get = nullptr;
+    jfieldID wmg_views_fid = nullptr;
+    jobject wmg = nullptr;
+    jfieldID line_type_fid = nullptr;
+    jfieldID cal_fid = nullptr;
+    jclass cal_cls = nullptr;
+    jmethodID cal_fmt = nullptr;
+};
+
+SbJniCache g_jc{};
+int g_last_mviews_count = -1;
+jint g_last_mviews_hash = 0;
+int64_t g_last_ls_walk_ms = 0;
+
+jclass global_find_cls(JNIEnv *env, const char *name) {
+    jclass local = env->FindClass(name);
+    if (!local || env->ExceptionCheck()) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return nullptr;
+    }
+    auto g = reinterpret_cast<jclass>(env->NewGlobalRef(local));
+    env->DeleteLocalRef(local);
+    return g;
+}
+
 jobject get_app_classloader(JNIEnv *env) {
+    if (g_app_cl && g_cl_load_cls) return g_app_cl;
     jclass at_cls = env->FindClass("android/app/ActivityThread");
     if (!at_cls || env->ExceptionCheck()) return nullptr;
     jmethodID cur_app_mid =
@@ -77,7 +243,293 @@ jobject get_app_classloader(JNIEnv *env) {
         env->GetMethodID(app_cls, "getClassLoader", "()Ljava/lang/ClassLoader;");
     if (!get_cl_mid || env->ExceptionCheck()) return nullptr;
     jobject cl = env->CallObjectMethod(app, get_cl_mid);
-    return (!env->ExceptionCheck()) ? cl : nullptr;
+    if (!cl || env->ExceptionCheck()) return nullptr;
+    jclass cl_cls = env->GetObjectClass(cl);
+    jmethodID load_mid = env->GetMethodID(cl_cls, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;");
+    if (!load_mid || env->ExceptionCheck()) return nullptr;
+    g_app_cl = env->NewGlobalRef(cl);
+    g_cl_load_cls = load_mid;
+    return g_app_cl;
+}
+
+jclass global_load_cls(JNIEnv *env, const char *name) {
+    jobject cl = get_app_classloader(env);
+    if (!cl || !g_cl_load_cls) return nullptr;
+    jstring s = env->NewStringUTF(name);
+    auto local = reinterpret_cast<jclass>(env->CallObjectMethod(cl, g_cl_load_cls, s));
+    env->DeleteLocalRef(s);
+    if (!local || env->ExceptionCheck()) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return nullptr;
+    }
+    auto g = reinterpret_cast<jclass>(env->NewGlobalRef(local));
+    env->DeleteLocalRef(local);
+    return g;
+}
+
+bool ensure_core_jni(JNIEnv *env) {
+    if (g_jc.core_init) return true;
+    if (!get_app_classloader(env)) return false;
+
+    jstring tnum_l = env->NewStringUTF("tnum");
+    if (tnum_l && !env->ExceptionCheck()) {
+        g_jc.tnum_str = reinterpret_cast<jstring>(env->NewGlobalRef(tnum_l));
+        env->DeleteLocalRef(tnum_l);
+    }
+
+    g_jc.list_cls = global_find_cls(env, "java/util/List");
+    if (g_jc.list_cls) {
+        g_jc.list_size = env->GetMethodID(g_jc.list_cls, "size", "()I");
+        g_jc.list_get = env->GetMethodID(g_jc.list_cls, "get", "(I)Ljava/lang/Object;");
+    }
+
+    g_jc.tv_cls = global_find_cls(env, "android/widget/TextView");
+    if (g_jc.tv_cls) {
+        g_jc.tv_get_tf = env->GetMethodID(g_jc.tv_cls, "getTypeface", "()Landroid/graphics/Typeface;");
+        g_jc.tv_set_tf = env->GetMethodID(g_jc.tv_cls, "setTypeface", "(Landroid/graphics/Typeface;)V");
+        g_jc.tv_get_ff = env->GetMethodID(g_jc.tv_cls, "getFontFeatureSettings", "()Ljava/lang/String;");
+        g_jc.tv_set_ff = env->GetMethodID(g_jc.tv_cls, "setFontFeatureSettings", "(Ljava/lang/String;)V");
+        g_jc.tv_get_text = env->GetMethodID(g_jc.tv_cls, "getText", "()Ljava/lang/CharSequence;");
+        g_jc.tv_set_text = env->GetMethodID(g_jc.tv_cls, "setText", "(Ljava/lang/CharSequence;)V");
+        g_jc.tv_get_sz = env->GetMethodID(g_jc.tv_cls, "getTextSize", "()F");
+        g_jc.tv_set_sz = env->GetMethodID(g_jc.tv_cls, "setTextSize", "(IF)V");
+        g_jc.tv_get_filters = env->GetMethodID(g_jc.tv_cls, "getFilters", "()[Landroid/text/InputFilter;");
+        g_jc.tv_set_filters = env->GetMethodID(g_jc.tv_cls, "setFilters", "([Landroid/text/InputFilter;)V");
+    }
+
+    g_jc.view_cls = global_find_cls(env, "android/view/View");
+    if (g_jc.view_cls) {
+        g_jc.v_get_ld = env->GetMethodID(g_jc.view_cls, "getLayoutDirection", "()I");
+        g_jc.v_set_ld = env->GetMethodID(g_jc.view_cls, "setLayoutDirection", "(I)V");
+        g_jc.v_req_layout = env->GetMethodID(g_jc.view_cls, "requestLayout", "()V");
+        g_jc.v_set_pad = env->GetMethodID(g_jc.view_cls, "setPadding", "(IIII)V");
+        g_jc.v_get_res = env->GetMethodID(g_jc.view_cls, "getResources", "()Landroid/content/res/Resources;");
+        g_jc.v_get_ctx = env->GetMethodID(g_jc.view_cls, "getContext", "()Landroid/content/Context;");
+        g_jc.v_get_id = env->GetMethodID(g_jc.view_cls, "getId", "()I");
+        g_jc.v_get_vis = env->GetMethodID(g_jc.view_cls, "getVisibility", "()I");
+        g_jc.v_inv = env->GetMethodID(g_jc.view_cls, "invalidate", "()V");
+    }
+
+    g_jc.vg_cls = global_find_cls(env, "android/view/ViewGroup");
+    if (g_jc.vg_cls) {
+        g_jc.vg_count = env->GetMethodID(g_jc.vg_cls, "getChildCount", "()I");
+        g_jc.vg_child = env->GetMethodID(g_jc.vg_cls, "getChildAt", "(I)Landroid/view/View;");
+    }
+
+    g_jc.res_cls = global_find_cls(env, "android/content/res/Resources");
+    if (g_jc.res_cls) {
+        g_jc.res_dm = env->GetMethodID(g_jc.res_cls, "getDisplayMetrics", "()Landroid/util/DisplayMetrics;");
+        g_jc.res_entry_name = env->GetMethodID(g_jc.res_cls, "getResourceEntryName", "(I)Ljava/lang/String;");
+    }
+
+    g_jc.dm_cls = global_find_cls(env, "android/util/DisplayMetrics");
+    if (g_jc.dm_cls) g_jc.dm_density = env->GetFieldID(g_jc.dm_cls, "density", "F");
+
+    g_jc.cs_cls = global_find_cls(env, "java/lang/CharSequence");
+    if (g_jc.cs_cls) g_jc.cs_tostr = env->GetMethodID(g_jc.cs_cls, "toString", "()Ljava/lang/String;");
+
+    g_jc.csl_cls = global_find_cls(env, "android/content/res/ColorStateList");
+    if (g_jc.csl_cls) g_jc.csl_val = env->GetStaticMethodID(g_jc.csl_cls, "valueOf", "(I)Landroid/content/res/ColorStateList;");
+
+    g_jc.dr_cls = global_find_cls(env, "android/graphics/drawable/Drawable");
+    if (g_jc.dr_cls) g_jc.dr_tint = env->GetMethodID(g_jc.dr_cls, "setTintList", "(Landroid/content/res/ColorStateList;)V");
+
+    g_jc.iv_cls = global_find_cls(env, "android/widget/ImageView");
+    if (g_jc.iv_cls) g_jc.iv_tint = env->GetMethodID(g_jc.iv_cls, "setImageTintList", "(Landroid/content/res/ColorStateList;)V");
+
+    g_jc.paint_cls = global_find_cls(env, "android/graphics/Paint");
+    if (g_jc.paint_cls) {
+        g_jc.p_get_tf = env->GetMethodID(g_jc.paint_cls, "getTypeface", "()Landroid/graphics/Typeface;");
+        g_jc.p_set_tf = env->GetMethodID(g_jc.paint_cls, "setTypeface", "(Landroid/graphics/Typeface;)Landroid/graphics/Typeface;");
+        g_jc.p_set_ff = env->GetMethodID(g_jc.paint_cls, "setFontFeatureSettings", "(Ljava/lang/String;)V");
+        g_jc.p_get_col = env->GetMethodID(g_jc.paint_cls, "getColor", "()I");
+    }
+
+    g_jc.if_cls = global_find_cls(env, "android/text/InputFilter");
+    g_jc.sys_cls = global_find_cls(env, "java/lang/System");
+    if (g_jc.sys_cls) g_jc.sys_idhash = env->GetStaticMethodID(g_jc.sys_cls, "identityHashCode", "(Ljava/lang/Object;)I");
+
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    g_jc.core_init = (g_jc.list_cls && g_jc.tv_cls && g_jc.view_cls && g_jc.vg_cls && g_jc.res_cls);
+    return g_jc.core_init;
+}
+
+bool ensure_sysui_jni(JNIEnv *env) {
+    if (!ensure_core_jni(env)) return false;
+    if (!g_jc.sysui_init) {
+        g_jc.dep_cls = global_load_cls(env, "com.android.systemui.Dependency");
+        if (g_jc.dep_cls) {
+            g_jc.sdep_fid = env->GetStaticFieldID(g_jc.dep_cls, "sDependency", "Lcom/android/systemui/Dependency;");
+            g_jc.get_dep_mid = env->GetMethodID(g_jc.dep_cls, "getDependencyInner", "(Ljava/lang/Object;)Ljava/lang/Object;");
+        }
+        g_jc.bat_ctrl_cls = global_load_cls(env, "com.android.systemui.statusbar.policy.BatteryControllerImpl");
+        g_jc.bat_iface = global_load_cls(env, "com.android.systemui.statusbar.policy.BatteryController");
+        if (g_jc.bat_ctrl_cls) {
+            g_jc.cb_fid = env->GetFieldID(g_jc.bat_ctrl_cls, "mChangeCallbacks", "Ljava/util/ArrayList;");
+        }
+        g_jc.bat_view_cls = global_load_cls(env, "com.android.systemui.statusbar.views.MiuiBatteryMeterView");
+        if (g_jc.bat_view_cls) {
+            g_jc.style_fid = env->GetFieldID(g_jc.bat_view_cls, "mBatteryStyle", "I");
+            if (env->ExceptionCheck()) { env->ExceptionClear(); g_jc.style_fid = nullptr; }
+            g_jc.dig_fid = env->GetFieldID(g_jc.bat_view_cls, "mBatteryDigitalView", "Landroid/widget/FrameLayout;");
+            g_jc.pct_cont_fid = env->GetFieldID(g_jc.bat_view_cls, "mBatteryPercentContainer", "Landroid/widget/LinearLayout;");
+            g_jc.pct_tv_fid = env->GetFieldID(g_jc.bat_view_cls, "mBatteryPercentView", "Landroid/widget/TextView;");
+            g_jc.mark_tv_fid = env->GetFieldID(g_jc.bat_view_cls, "mBatteryPercentMarkView", "Landroid/widget/TextView;");
+            g_jc.hollow_fid = env->GetFieldID(
+                g_jc.bat_view_cls, "mHollowBatteryIconView",
+                "Lcom/android/systemui/statusbar/views/MiuiHollowBatteryMeterIconView;");
+            if (env->ExceptionCheck()) { env->ExceptionClear(); g_jc.hollow_fid = nullptr; }
+        }
+        g_jc.clk_ctrl_cls = global_load_cls(env, "com.android.systemui.statusbar.policy.MiuiStatusBarClockController");
+        if (g_jc.clk_ctrl_cls) {
+            g_jc.cl_fid = env->GetFieldID(g_jc.clk_ctrl_cls, "mClockListeners", "Ljava/util/ArrayList;");
+        }
+        g_jc.miui_clk_cls = global_load_cls(env, "com.android.systemui.statusbar.views.MiuiClock");
+        if (g_jc.miui_clk_cls) {
+            g_jc.clk_mode_fid = env->GetFieldID(g_jc.miui_clk_cls, "mClockMode", "I");
+            g_jc.clk_set_mode_mid = env->GetMethodID(g_jc.miui_clk_cls, "setClockMode", "(I)V");
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+                g_jc.clk_mode_fid = nullptr;
+                g_jc.clk_set_mode_mid = nullptr;
+            }
+        }
+        g_jc.header_clk_cls = global_load_cls(env, "com.android.systemui.statusbar.views.MiuiNotificationHeaderClock");
+
+        g_jc.priv_iface = global_load_cls(env, "com.android.systemui.plugins.miui.statusbar.MiuiPrivacyController");
+        g_jc.priv_impl_cls = global_load_cls(env, "com.android.systemui.statusbar.privacy.MiuiPrivacyControllerImpl");
+        if (g_jc.priv_impl_cls) {
+            g_jc.pi_fid = env->GetFieldID(
+                g_jc.priv_impl_cls, "mPromptInfo",
+                "Lcom/android/systemui/statusbar/privacy/MiuiPrivacyControllerImpl$MiuiPromptInfoImpl;");
+            g_jc.flares_fid = env->GetFieldID(
+                g_jc.priv_impl_cls, "mPrivacyFlaresDotController",
+                "Lcom/android/systemui/statusbar/privacy/MiuiPrivacyFlaresDotController;");
+            g_jc.upd_mid = env->GetMethodID(g_jc.priv_impl_cls, "updatePrompt", "()V");
+        }
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        g_jc.sysui_init = (g_jc.dep_cls && g_jc.sdep_fid && g_jc.get_dep_mid);
+    }
+    if (!g_jc.sysui_init) return false;
+
+    if (!g_jc.sdep) {
+        jobject sdep_l = env->GetStaticObjectField(g_jc.dep_cls, g_jc.sdep_fid);
+        if (sdep_l && !env->ExceptionCheck()) {
+            g_jc.sdep = env->NewGlobalRef(sdep_l);
+            env->DeleteLocalRef(sdep_l);
+        } else if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+        }
+    }
+    if (!g_jc.sdep) return false;
+
+    if (!g_jc.bat_ctrl && g_jc.bat_ctrl_cls) {
+        jobject bc = env->CallObjectMethod(g_jc.sdep, g_jc.get_dep_mid, g_jc.bat_ctrl_cls);
+        if ((!bc || env->ExceptionCheck()) && g_jc.bat_iface) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            bc = env->CallObjectMethod(g_jc.sdep, g_jc.get_dep_mid, g_jc.bat_iface);
+        }
+        if (bc && !env->ExceptionCheck()) {
+            g_jc.bat_ctrl = env->NewGlobalRef(bc);
+            env->DeleteLocalRef(bc);
+        } else if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+        }
+    }
+    if (!g_jc.clk_ctrl && g_jc.clk_ctrl_cls) {
+        jobject cc = env->CallObjectMethod(g_jc.sdep, g_jc.get_dep_mid, g_jc.clk_ctrl_cls);
+        if (cc && !env->ExceptionCheck()) {
+            g_jc.clk_ctrl = env->NewGlobalRef(cc);
+            env->DeleteLocalRef(cc);
+        } else if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+        }
+    }
+    if (!g_jc.priv_ctrl && g_jc.priv_impl_cls) {
+        jobject pc = g_jc.priv_iface ? env->CallObjectMethod(g_jc.sdep, g_jc.get_dep_mid, g_jc.priv_iface) : nullptr;
+        if (env->ExceptionCheck()) { env->ExceptionClear(); pc = nullptr; }
+        if (!pc) {
+            pc = env->CallObjectMethod(g_jc.sdep, g_jc.get_dep_mid, g_jc.priv_impl_cls);
+            if (env->ExceptionCheck()) { env->ExceptionClear(); pc = nullptr; }
+        }
+        if (pc && env->IsInstanceOf(pc, g_jc.priv_impl_cls)) {
+            g_jc.priv_ctrl = env->NewGlobalRef(pc);
+        }
+        if (pc) env->DeleteLocalRef(pc);
+    }
+    return true;
+}
+
+bool ensure_hollow_jni(JNIEnv *env, jobject hview) {
+    if (g_jc.hollow_init) return g_jc.hollow_cls != nullptr;
+    g_jc.hollow_init = true;
+    jclass h_cls = env->GetObjectClass(hview);
+    if (!h_cls || env->ExceptionCheck()) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return false;
+    }
+    g_jc.hollow_cls = reinterpret_cast<jclass>(env->NewGlobalRef(h_cls));
+    g_jc.f_lvl = env->GetFieldID(h_cls, "level", "I");
+    g_jc.f_chg = env->GetFieldID(h_cls, "charging", "Z");
+    g_jc.f_qchg = env->GetFieldID(h_cls, "quickCharging", "Z");
+    g_jc.f_ps = env->GetFieldID(h_cls, "powerSave", "Z");
+    g_jc.f_low = env->GetFieldID(h_cls, "low", "Z");
+    g_jc.f_ut = env->GetFieldID(h_cls, "useTint", "Z");
+    g_jc.f_lcol = env->GetFieldID(h_cls, "batteryLowColor", "I");
+    g_jc.f_lwhite = env->GetFieldID(h_cls, "batteryLevelWhite", "I");
+    g_jc.f_tp = env->GetFieldID(h_cls, "textPaint", "Landroid/graphics/Paint;");
+    g_jc.f_sbg = env->GetFieldID(h_cls, "secondBackground", "Landroid/graphics/drawable/Drawable;");
+    g_jc.m_upd = env->GetMethodID(h_cls, "updateBatteryDrawable", "()V");
+    g_jc.m_upd2 = env->GetMethodID(h_cls, "updateSecondBitmap", "()V");
+    env->DeleteLocalRef(h_cls);
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        g_jc.hollow_cls = nullptr;
+        return false;
+    }
+    return (g_jc.f_lvl && g_jc.f_chg && g_jc.f_qchg && g_jc.f_ps && g_jc.f_low && g_jc.f_ut &&
+            g_jc.f_lcol && g_jc.f_lwhite && g_jc.f_tp && g_jc.m_upd);
+}
+
+bool ensure_ls_jni(JNIEnv *env) {
+    if (!ensure_core_jni(env)) return false;
+    if (g_jc.ls_init) return (g_jc.cta_cls && g_jc.wmg);
+    g_jc.ls_init = true;
+
+    g_jc.cta_cls = global_load_cls(env, "com.miui.clock.classic.ClassicTextAreaView");
+    g_jc.wmg_cls = global_find_cls(env, "android/view/WindowManagerGlobal");
+    if (g_jc.wmg_cls) {
+        g_jc.wmg_get = env->GetStaticMethodID(g_jc.wmg_cls, "getInstance", "()Landroid/view/WindowManagerGlobal;");
+        g_jc.wmg_views_fid = env->GetFieldID(g_jc.wmg_cls, "mViews", "Ljava/util/ArrayList;");
+        if (g_jc.wmg_get && !env->ExceptionCheck()) {
+            jobject wmg_l = env->CallStaticObjectMethod(g_jc.wmg_cls, g_jc.wmg_get);
+            if (wmg_l && !env->ExceptionCheck()) {
+                g_jc.wmg = env->NewGlobalRef(wmg_l);
+                env->DeleteLocalRef(wmg_l);
+            }
+        }
+    }
+    if (g_jc.cta_cls) {
+        g_jc.line_type_fid = env->GetFieldID(g_jc.cta_cls, "mCurrentLineType", "I");
+        g_jc.cal_fid = env->GetFieldID(g_jc.cta_cls, "mCalendar", "Lmiuix/pickerwidget/date/Calendar;");
+    }
+    g_jc.cal_cls = global_load_cls(env, "miuix.pickerwidget.date.Calendar");
+    if (g_jc.cal_cls) {
+        g_jc.cal_fmt = env->GetMethodID(
+            g_jc.cal_cls, "format", "(Landroid/content/Context;Ljava/lang/CharSequence;)Ljava/lang/String;");
+    }
+    jstring gz_l = env->NewStringUTF("YY\xE5\xB9\xB4");
+    jstring ln_l = env->NewStringUTF("N\xE6\x9C\x88" "e");
+    if (gz_l && !env->ExceptionCheck()) {
+        g_jc.jfmt_gz = reinterpret_cast<jstring>(env->NewGlobalRef(gz_l));
+        env->DeleteLocalRef(gz_l);
+    }
+    if (ln_l && !env->ExceptionCheck()) {
+        g_jc.jfmt_ln = reinterpret_cast<jstring>(env->NewGlobalRef(ln_l));
+        env->DeleteLocalRef(ln_l);
+    }
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    return (g_jc.cta_cls && g_jc.wmg && g_jc.wmg_views_fid);
 }
 
 jobject build_semibold_typeface(JNIEnv *env, int wght, bool &used_custom_fallback) {
@@ -264,23 +716,36 @@ bool patch_typefaces(JNIEnv *env, int wght) {
         jmethodID get_field =
             env->GetMethodID(cls_cls, "getDeclaredField", "(Ljava/lang/String;)Ljava/lang/reflect/Field;");
         jclass fld_cls = env->FindClass("java/lang/reflect/Field");
-        jmethodID set_acc = env->GetMethodID(fld_cls, "setAccessible", "(Z)V");
-        jmethodID fld_set =
-            env->GetMethodID(fld_cls, "set", "(Ljava/lang/Object;Ljava/lang/Object;)V");
+        jmethodID get_mods = env->GetMethodID(fld_cls, "getModifiers", "()I");
+        jclass mod_cls = env->FindClass("java/lang/reflect/Modifier");
+        jmethodID is_final_mid = env->GetStaticMethodID(mod_cls, "isFinal", "(I)Z");
 
         const char *kFields[] = {
             "sMiproTypefaceWght460",
+            "sFontWght660",
             "sMiproTypefaceWght500",
             "sMiproTypefaceWght600",
             "sMiproTypeface",
         };
         int ok_cnt = 0;
         for (const char *fname : kFields) {
-            jstring jfn = env->NewStringUTF(fname);
-            jobject fld = env->CallObjectMethod(mc_cls, get_field, jfn);
-            if (fld && !env->ExceptionCheck()) {
-                env->CallVoidMethod(fld, set_acc, JNI_TRUE);
-                env->CallVoidMethod(fld, fld_set, nullptr, g_semibold_tf);
+            bool is_final = false;
+            if (get_field && get_mods && is_final_mid) {
+                jstring jfn = env->NewStringUTF(fname);
+                jobject fld = env->CallObjectMethod(mc_cls, get_field, jfn);
+                if (fld && !env->ExceptionCheck()) {
+                    jint mods = env->CallIntMethod(fld, get_mods);
+                    is_final = (env->CallStaticBooleanMethod(mod_cls, is_final_mid, mods) == JNI_TRUE);
+                }
+                if (env->ExceptionCheck()) env->ExceptionClear();
+                if (fld) env->DeleteLocalRef(fld);
+                env->DeleteLocalRef(jfn);
+            }
+            if (is_final) continue;
+
+            jfieldID fid = env->GetStaticFieldID(mc_cls, fname, "Landroid/graphics/Typeface;");
+            if (fid && !env->ExceptionCheck()) {
+                env->SetStaticObjectField(mc_cls, fid, g_semibold_tf);
                 if (env->ExceptionCheck()) {
                     env->ExceptionClear();
                 } else {
@@ -289,199 +754,320 @@ bool patch_typefaces(JNIEnv *env, int wght) {
             } else if (env->ExceptionCheck()) {
                 env->ExceptionClear();
             }
-            if (fld) env->DeleteLocalRef(fld);
-            env->DeleteLocalRef(jfn);
         }
-        logi("MiuiConfigs Typeface patched (wght=%d, fields=%d/4)", wght, ok_cnt);
+        logi("MiuiConfigs Typeface patched (wght=%d, non-final fields=%d)", wght, ok_cnt);
     }
 
     g_tf_patched = true;
     return cleanup(true);
 }
 
+void apply_tnum_tv(JNIEnv *env, jobject tv) {
+    if (!tv || !g_jc.tv_get_ff || !g_jc.tv_set_ff || !g_jc.tnum_str) return;
+    auto cur = reinterpret_cast<jstring>(env->CallObjectMethod(tv, g_jc.tv_get_ff));
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return;
+    }
+    bool need = true;
+    if (cur) {
+        if (env->GetStringLength(cur) == 4) {
+            const char *cs = env->GetStringUTFChars(cur, nullptr);
+            if (cs) {
+                need = (strcmp(cs, "tnum") != 0);
+                env->ReleaseStringUTFChars(cur, cs);
+            }
+        }
+        env->DeleteLocalRef(cur);
+    }
+    if (need) {
+        env->CallVoidMethod(tv, g_jc.tv_set_ff, g_jc.tnum_str);
+        if (env->ExceptionCheck()) env->ExceptionClear();
+    }
+}
+
+void patch_privacy(JNIEnv *env) {
+    if (!ensure_sysui_jni(env) || !g_jc.priv_ctrl || !g_jc.pi_fid) return;
+    if (env->PushLocalFrame(24) < 0) return;
+    auto cleanup = [&]() {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        env->PopLocalFrame(nullptr);
+    };
+
+    jobject pinfo = env->GetObjectField(g_jc.priv_ctrl, g_jc.pi_fid);
+    if (!pinfo || env->ExceptionCheck()) return cleanup();
+
+    if (!g_jc.pi_cls) {
+        jclass lc = env->GetObjectClass(pinfo);
+        if (lc && !env->ExceptionCheck()) {
+            g_jc.pi_cls = reinterpret_cast<jclass>(env->NewGlobalRef(lc));
+            g_jc.types_fid = env->GetFieldID(lc, "mMiuiType", "[I");
+            g_jc.dot_col_fid = env->GetFieldID(lc, "mDotColor", "I");
+            g_jc.cc_col_fid = env->GetFieldID(lc, "mControlCenterDotColor", "I");
+            env->DeleteLocalRef(lc);
+        }
+    }
+    if (!g_jc.types_fid || !g_jc.dot_col_fid || !g_jc.cc_col_fid || env->ExceptionCheck()) {
+        return cleanup();
+    }
+
+    auto types_arr = reinterpret_cast<jintArray>(env->GetObjectField(pinfo, g_jc.types_fid));
+    if (!types_arr || env->ExceptionCheck()) return cleanup();
+    jsize len = env->GetArrayLength(types_arr);
+    if (len <= 0) return cleanup();
+    jint buf[8] = {};
+    jsize copy_n = std::min<jsize>(len, 8);
+    env->GetIntArrayRegion(types_arr, 0, copy_n, buf);
+    if (env->ExceptionCheck()) return cleanup();
+
+    bool cam = (copy_n > 0 && buf[0] == 1);
+    bool mic = (copy_n > 1 && buf[1] == 1);
+    bool loc = (copy_n > 2 && buf[2] == 1);
+    jint target_color = 0;
+    if (cam) {
+        target_color = static_cast<jint>(0xFF30D158);
+    } else if (mic) {
+        target_color = static_cast<jint>(0xFFFF9F0A);
+    } else if (loc) {
+        target_color = static_cast<jint>(0xFF007AFF);
+    }
+    if (target_color == 0) return cleanup();
+
+    jint cur_dot = env->GetIntField(pinfo, g_jc.dot_col_fid);
+    jint cur_cc = env->GetIntField(pinfo, g_jc.cc_col_fid);
+    if (cur_dot != target_color || cur_cc != target_color) {
+        env->SetIntField(pinfo, g_jc.dot_col_fid, target_color);
+        env->SetIntField(pinfo, g_jc.cc_col_fid, target_color);
+
+        if (g_jc.flares_fid) {
+            jobject flares = env->GetObjectField(g_jc.priv_ctrl, g_jc.flares_fid);
+            if (flares && !env->ExceptionCheck()) {
+                if (!g_jc.fl_cls) {
+                    jclass fl_l = env->GetObjectClass(flares);
+                    if (fl_l && !env->ExceptionCheck()) {
+                        g_jc.fl_cls = reinterpret_cast<jclass>(env->NewGlobalRef(fl_l));
+                        g_jc.dot_iv_fid = env->GetFieldID(fl_l, "mPrivacyDot", "Landroid/widget/ImageView;");
+                        env->DeleteLocalRef(fl_l);
+                    }
+                }
+                jobject dot_iv = (g_jc.dot_iv_fid && !env->ExceptionCheck())
+                                     ? env->GetObjectField(flares, g_jc.dot_iv_fid)
+                                     : nullptr;
+                if (dot_iv && g_jc.csl_val && g_jc.iv_tint && !env->ExceptionCheck()) {
+                    jobject csl = env->CallStaticObjectMethod(g_jc.csl_cls, g_jc.csl_val, target_color);
+                    if (csl && !env->ExceptionCheck()) {
+                        env->CallVoidMethod(dot_iv, g_jc.iv_tint, csl);
+                    }
+                }
+            }
+        }
+        if (env->ExceptionCheck()) env->ExceptionClear();
+
+        if (g_jc.upd_mid) {
+            env->CallVoidMethod(g_jc.priv_ctrl, g_jc.upd_mid);
+            if (env->ExceptionCheck()) env->ExceptionClear();
+        }
+        logi("privacy dot color updated: cam=%d mic=%d loc=%d -> 0x%08x",
+             cam ? 1 : 0, mic ? 1 : 0, loc ? 1 : 0, static_cast<unsigned>(target_color));
+    }
+
+    cleanup();
+}
+
 void patch_views(JNIEnv *env, int do_order) {
-    if (!g_semibold_tf) return;
-    if (env->PushLocalFrame(64) < 0) return;
+    if (!g_semibold_tf || !ensure_sysui_jni(env)) return;
+    if (env->PushLocalFrame(32) < 0) return;
 
     auto cleanup = [&]() {
         if (env->ExceptionCheck()) env->ExceptionClear();
         env->PopLocalFrame(nullptr);
     };
 
-    jobject cl = get_app_classloader(env);
-    if (!cl) return cleanup();
-
-    jclass cl_cls = env->GetObjectClass(cl);
-    jmethodID load_cls =
-        env->GetMethodID(cl_cls, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;");
-    if (!load_cls || env->ExceptionCheck()) return cleanup();
-
-    auto load = [&](const char *name) -> jclass {
-        jstring s = env->NewStringUTF(name);
-        auto c = reinterpret_cast<jclass>(env->CallObjectMethod(cl, load_cls, s));
-        env->DeleteLocalRef(s);
-        if (env->ExceptionCheck()) {
-            env->ExceptionClear();
-            return nullptr;
-        }
-        return c;
-    };
-
-    jclass dep_cls = load("com.android.systemui.Dependency");
-    if (!dep_cls) return cleanup();
-    jfieldID sdep_fid =
-        env->GetStaticFieldID(dep_cls, "sDependency", "Lcom/android/systemui/Dependency;");
-    jmethodID get_dep_mid =
-        env->GetMethodID(dep_cls, "getDependencyInner", "(Ljava/lang/Object;)Ljava/lang/Object;");
-    if (!sdep_fid || !get_dep_mid || env->ExceptionCheck()) {
-        logi("Dependency lookup failed (sdep_fid=%p get_dep_mid=%p)", sdep_fid, get_dep_mid);
-        return cleanup();
-    }
-    jobject sdep = env->GetStaticObjectField(dep_cls, sdep_fid);
-    if (!sdep || env->ExceptionCheck()) return cleanup();
-
-    jclass list_cls = env->FindClass("java/util/ArrayList");
-    jmethodID list_size = env->GetMethodID(list_cls, "size", "()I");
-    jmethodID list_get = env->GetMethodID(list_cls, "get", "(I)Ljava/lang/Object;");
-
-    jclass tv_cls = env->FindClass("android/widget/TextView");
-    jmethodID tv_get_tf = env->GetMethodID(tv_cls, "getTypeface", "()Landroid/graphics/Typeface;");
-    jmethodID tv_set_tf = env->GetMethodID(tv_cls, "setTypeface", "(Landroid/graphics/Typeface;)V");
-
-    jclass view_cls = env->FindClass("android/view/View");
-    jmethodID v_get_ld = env->GetMethodID(view_cls, "getLayoutDirection", "()I");
-    jmethodID v_set_ld = env->GetMethodID(view_cls, "setLayoutDirection", "(I)V");
-    jmethodID v_req_layout = env->GetMethodID(view_cls, "requestLayout", "()V");
-    jmethodID v_set_pad = env->GetMethodID(view_cls, "setPadding", "(IIII)V");
-    jmethodID v_get_res = env->GetMethodID(view_cls, "getResources", "()Landroid/content/res/Resources;");
-    jclass res_cls = env->FindClass("android/content/res/Resources");
-    jmethodID res_dm = env->GetMethodID(res_cls, "getDisplayMetrics", "()Landroid/util/DisplayMetrics;");
-    jclass dm_cls = env->FindClass("android/util/DisplayMetrics");
-    jfieldID dm_density = env->GetFieldID(dm_cls, "density", "F");
-
     int bat_cnt = 0, rtl_cnt = 0, tf_bat_cnt = 0, clk_cnt = 0, tf_clk_cnt = 0;
 
     // 1. Patch MiuiBatteryMeterView instances (order: 100% left of battery via RTL + Semibold 600)
-    jclass bat_ctrl_cls = load("com.android.systemui.statusbar.policy.BatteryControllerImpl");
-    jclass bat_view_cls = load("com.android.systemui.statusbar.views.MiuiBatteryMeterView");
-    if (bat_ctrl_cls && bat_view_cls) {
-        jobject bat_ctrl = env->CallObjectMethod(sdep, get_dep_mid, bat_ctrl_cls);
-        if ((!bat_ctrl || env->ExceptionCheck())) {
-            if (env->ExceptionCheck()) env->ExceptionClear();
-            jclass bat_iface = load("com.android.systemui.statusbar.policy.BatteryController");
-            if (bat_iface) bat_ctrl = env->CallObjectMethod(sdep, get_dep_mid, bat_iface);
-        }
-        if (bat_ctrl && !env->ExceptionCheck()) {
-            jfieldID cb_fid = env->GetFieldID(bat_ctrl_cls, "mChangeCallbacks", "Ljava/util/ArrayList;");
-            jobject cbs = cb_fid ? env->GetObjectField(bat_ctrl, cb_fid) : nullptr;
-            if (cbs && !env->ExceptionCheck()) {
-                jfieldID style_fid = env->GetFieldID(bat_view_cls, "mBatteryStyle", "I");
-                if (env->ExceptionCheck()) {
-                    env->ExceptionClear();
-                    style_fid = nullptr;
+    if (g_jc.bat_ctrl && g_jc.bat_view_cls && g_jc.cb_fid) {
+        jobject cbs = env->GetObjectField(g_jc.bat_ctrl, g_jc.cb_fid);
+        if (cbs && !env->ExceptionCheck()) {
+            const int bat4 = prop_int("debug.kpad.sb.bat4", 1);
+            const jint n = env->CallIntMethod(cbs, g_jc.list_size);
+            for (jint i = 0; i < n; ++i) {
+                jobject item = env->CallObjectMethod(cbs, g_jc.list_get, i);
+                if (!item || !env->IsInstanceOf(item, g_jc.bat_view_cls)) {
+                    if (item) env->DeleteLocalRef(item);
+                    continue;
                 }
-                jfieldID dig_fid = env->GetFieldID(bat_view_cls, "mBatteryDigitalView",
-                                                    "Landroid/widget/FrameLayout;");
-                jfieldID pct_cont_fid = env->GetFieldID(bat_view_cls, "mBatteryPercentContainer",
-                                                        "Landroid/widget/LinearLayout;");
-                jfieldID pct_tv_fid =
-                    env->GetFieldID(bat_view_cls, "mBatteryPercentView", "Landroid/widget/TextView;");
-                jfieldID mark_tv_fid = env->GetFieldID(
-                    bat_view_cls, "mBatteryPercentMarkView", "Landroid/widget/TextView;");
+                ++bat_cnt;
+                jobject bat_dig = g_jc.dig_fid ? env->GetObjectField(item, g_jc.dig_fid) : nullptr;
+                jobject pct_cont = g_jc.pct_cont_fid ? env->GetObjectField(item, g_jc.pct_cont_fid) : nullptr;
+                jobject pct_tv = g_jc.pct_tv_fid ? env->GetObjectField(item, g_jc.pct_tv_fid) : nullptr;
+                jobject mark_tv = g_jc.mark_tv_fid ? env->GetObjectField(item, g_jc.mark_tv_fid) : nullptr;
 
-                const jint n = env->CallIntMethod(cbs, list_size);
-                for (jint i = 0; i < n; ++i) {
-                    jobject item = env->CallObjectMethod(cbs, list_get, i);
-                    if (!item || !env->IsInstanceOf(item, bat_view_cls)) {
-                        if (item) env->DeleteLocalRef(item);
-                        continue;
+                if (do_order && pct_cont) {
+                    const jint style = g_jc.style_fid ? env->GetIntField(item, g_jc.style_fid) : 1;
+                    const jint desired_ld = (style == 3) ? 1 : 0;
+                    const jint cur_ld = env->CallIntMethod(item, g_jc.v_get_ld);
+                    if (cur_ld != desired_ld) {
+                        env->CallVoidMethod(item, g_jc.v_set_ld, desired_ld);
+                        if (desired_ld == 1) {
+                            if (bat_dig) env->CallVoidMethod(bat_dig, g_jc.v_set_ld, 0);
+                            env->CallVoidMethod(pct_cont, g_jc.v_set_ld, 0);
+
+                            jobject res = env->CallObjectMethod(item, g_jc.v_get_res);
+                            jobject dm = res ? env->CallObjectMethod(res, g_jc.res_dm) : nullptr;
+                            float density = dm ? env->GetFloatField(dm, g_jc.dm_density) : 2.8125f;
+                            int pad_end = static_cast<int>(std::lround(3.5f * density));
+                            env->CallVoidMethod(pct_cont, g_jc.v_set_pad, 0, 0, pad_end, 0);
+                            if (dm) env->DeleteLocalRef(dm);
+                            if (res) env->DeleteLocalRef(res);
+                            ++rtl_cnt;
+                        }
+                        env->CallVoidMethod(item, g_jc.v_req_layout);
                     }
-                    ++bat_cnt;
-                    jobject bat_dig = dig_fid ? env->GetObjectField(item, dig_fid) : nullptr;
-                    jobject pct_cont = pct_cont_fid ? env->GetObjectField(item, pct_cont_fid) : nullptr;
-                    jobject pct_tv = pct_tv_fid ? env->GetObjectField(item, pct_tv_fid) : nullptr;
-                    jobject mark_tv = mark_tv_fid ? env->GetObjectField(item, mark_tv_fid) : nullptr;
+                }
 
-                    if (do_order && pct_cont) {
-                        const jint style = style_fid ? env->GetIntField(item, style_fid) : 1;
-                        const jint desired_ld = (style == 3) ? 1 : 0;
-                        const jint cur_ld = env->CallIntMethod(item, v_get_ld);
-                        if (cur_ld != desired_ld) {
-                            env->CallVoidMethod(item, v_set_ld, desired_ld);
-                            if (desired_ld == 1) {
-                                if (bat_dig) env->CallVoidMethod(bat_dig, v_set_ld, 0);
-                                env->CallVoidMethod(pct_cont, v_set_ld, 0);
+                if (pct_tv) {
+                    jobject cur_tf = env->CallObjectMethod(pct_tv, g_jc.tv_get_tf);
+                    if (!cur_tf || !env->IsSameObject(cur_tf, g_semibold_tf)) {
+                        env->CallVoidMethod(pct_tv, g_jc.tv_set_tf, g_semibold_tf);
+                        ++tf_bat_cnt;
+                    }
+                    if (cur_tf) env->DeleteLocalRef(cur_tf);
+                    apply_tnum_tv(env, pct_tv);
+                    env->DeleteLocalRef(pct_tv);
+                }
+                if (mark_tv) {
+                    jobject cur_tf = env->CallObjectMethod(mark_tv, g_jc.tv_get_tf);
+                    if (!cur_tf || !env->IsSameObject(cur_tf, g_semibold_tf)) {
+                        env->CallVoidMethod(mark_tv, g_jc.tv_set_tf, g_semibold_tf);
+                        ++tf_bat_cnt;
+                    }
+                    if (cur_tf) env->DeleteLocalRef(cur_tf);
+                    apply_tnum_tv(env, mark_tv);
+                    env->DeleteLocalRef(mark_tv);
+                }
+                if (g_jc.hollow_fid) {
+                    jobject hview = env->GetObjectField(item, g_jc.hollow_fid);
+                    if (hview && !env->ExceptionCheck()) {
+                        if (ensure_hollow_jni(env, hview)) {
+                            jint lvl = env->GetIntField(hview, g_jc.f_lvl);
+                            jboolean chg = env->GetBooleanField(hview, g_jc.f_chg);
+                            jboolean qchg = env->GetBooleanField(hview, g_jc.f_qchg);
+                            jboolean ps = env->GetBooleanField(hview, g_jc.f_ps);
+                            jboolean low = env->GetBooleanField(hview, g_jc.f_low);
+                            jboolean ut = env->GetBooleanField(hview, g_jc.f_ut);
+                            jint cur_lcol = env->GetIntField(hview, g_jc.f_lcol);
+                            jint cur_lwhite = env->GetIntField(hview, g_jc.f_lwhite);
+                            jobject tp = env->GetObjectField(hview, g_jc.f_tp);
 
-                                jobject res = env->CallObjectMethod(item, v_get_res);
-                                jobject dm = res ? env->CallObjectMethod(res, res_dm) : nullptr;
-                                float density = dm ? env->GetFloatField(dm, dm_density) : 2.8125f;
-                                int pad_end = static_cast<int>(std::lround(3.5f * density));
-                                env->CallVoidMethod(pct_cont, v_set_pad, 0, 0, pad_end, 0);
-                                if (dm) env->DeleteLocalRef(dm);
-                                if (res) env->DeleteLocalRef(res);
-                                ++rtl_cnt;
+                            const bool is_chg = (chg == JNI_TRUE || qchg == JNI_TRUE);
+                            const bool is_11_20 = (bat4 != 0 && lvl >= 11 && lvl <= 20);
+                            const bool is_yellow = !is_chg && (ps == JNI_TRUE || is_11_20);
+                            const jint des_lcol = static_cast<jint>(is_11_20 ? 0xFFFFCC00 : 0xFFFF3B30);
+                            const jint des_lwhite = static_cast<jint>(is_yellow ? 0xE6000000 : 0xFFFFFFFF);
+
+                            bool need_upd = (cur_lcol != des_lcol || cur_lwhite != des_lwhite);
+                            if (tp && !env->ExceptionCheck()) {
+                                if (g_jc.p_get_tf && g_jc.p_set_tf) {
+                                    jobject p_tf = env->CallObjectMethod(tp, g_jc.p_get_tf);
+                                    if (!p_tf || !env->IsSameObject(p_tf, g_semibold_tf)) {
+                                        jobject ret_tf = env->CallObjectMethod(tp, g_jc.p_set_tf, g_semibold_tf);
+                                        if (ret_tf) env->DeleteLocalRef(ret_tf);
+                                        if (g_jc.p_set_ff && g_jc.tnum_str) {
+                                            env->CallVoidMethod(tp, g_jc.p_set_ff, g_jc.tnum_str);
+                                        }
+                                        need_upd = true;
+                                    }
+                                    if (p_tf) env->DeleteLocalRef(p_tf);
+                                }
+                                if (g_jc.p_get_col && !env->ExceptionCheck()) {
+                                    jint cur_pcol = env->CallIntMethod(tp, g_jc.p_get_col);
+                                    if ((is_chg || ps == JNI_TRUE || low == JNI_TRUE) &&
+                                        cur_pcol != des_lwhite) {
+                                        need_upd = true;
+                                    }
+                                }
+                                env->DeleteLocalRef(tp);
                             }
-                            env->CallVoidMethod(item, v_req_layout);
+                            if (env->ExceptionCheck()) env->ExceptionClear();
+                            if (need_upd) {
+                                env->SetIntField(hview, g_jc.f_lcol, des_lcol);
+                                env->SetIntField(hview, g_jc.f_lwhite, des_lwhite);
+                                env->CallVoidMethod(hview, g_jc.m_upd);
+                                if (!ut && !is_chg && ps == JNI_FALSE && is_11_20 && g_jc.f_sbg) {
+                                    jobject sbg = env->GetObjectField(hview, g_jc.f_sbg);
+                                    if (sbg && g_jc.csl_val && g_jc.dr_tint && !env->ExceptionCheck()) {
+                                        jobject csl = env->CallStaticObjectMethod(
+                                            g_jc.csl_cls, g_jc.csl_val, static_cast<jint>(0xFFFFCC00));
+                                        if (csl && !env->ExceptionCheck()) {
+                                            env->CallVoidMethod(sbg, g_jc.dr_tint, csl);
+                                            if (g_jc.m_upd2) {
+                                                env->CallVoidMethod(hview, g_jc.m_upd2);
+                                            }
+                                            if (g_jc.v_inv && !env->ExceptionCheck()) {
+                                                env->CallVoidMethod(hview, g_jc.v_inv);
+                                            }
+                                        }
+                                    }
+                                    if (sbg) env->DeleteLocalRef(sbg);
+                                }
+                                if (env->ExceptionCheck()) env->ExceptionClear();
+                            }
+                        } else if (env->ExceptionCheck()) {
+                            env->ExceptionClear();
                         }
+                        env->DeleteLocalRef(hview);
+                    } else if (env->ExceptionCheck()) {
+                        env->ExceptionClear();
                     }
-
-                    if (pct_tv) {
-                        jobject cur_tf = env->CallObjectMethod(pct_tv, tv_get_tf);
-                        if (!cur_tf || !env->IsSameObject(cur_tf, g_semibold_tf)) {
-                            env->CallVoidMethod(pct_tv, tv_set_tf, g_semibold_tf);
-                            ++tf_bat_cnt;
-                        }
-                        if (cur_tf) env->DeleteLocalRef(cur_tf);
-                        env->DeleteLocalRef(pct_tv);
-                    }
-                    if (mark_tv) {
-                        jobject cur_tf = env->CallObjectMethod(mark_tv, tv_get_tf);
-                        if (!cur_tf || !env->IsSameObject(cur_tf, g_semibold_tf)) {
-                            env->CallVoidMethod(mark_tv, tv_set_tf, g_semibold_tf);
-                            ++tf_bat_cnt;
-                        }
-                        if (cur_tf) env->DeleteLocalRef(cur_tf);
-                        env->DeleteLocalRef(mark_tv);
-                    }
-                    if (pct_cont) env->DeleteLocalRef(pct_cont);
-                    if (bat_dig) env->DeleteLocalRef(bat_dig);
-                    env->DeleteLocalRef(item);
                 }
+                if (pct_cont) env->DeleteLocalRef(pct_cont);
+                if (bat_dig) env->DeleteLocalRef(bat_dig);
+                env->DeleteLocalRef(item);
             }
         }
     }
 
     // 2. Patch MiuiClock instances (Semibold 600), skipping notification/QS header clocks
-    jclass clk_ctrl_cls = load("com.android.systemui.statusbar.policy.MiuiStatusBarClockController");
-    jclass header_clk_cls = load("com.android.systemui.statusbar.views.MiuiNotificationHeaderClock");
-    jmethodID v_get_id = env->GetMethodID(view_cls, "getId", "()I");
-    jmethodID res_entry_name =
-        env->GetMethodID(res_cls, "getResourceEntryName", "(I)Ljava/lang/String;");
-    if (env->ExceptionCheck()) env->ExceptionClear();
-    if (clk_ctrl_cls) {
-        jobject clk_ctrl = env->CallObjectMethod(sdep, get_dep_mid, clk_ctrl_cls);
-        if (clk_ctrl && !env->ExceptionCheck()) {
-            jfieldID cl_fid =
-                env->GetFieldID(clk_ctrl_cls, "mClockListeners", "Ljava/util/ArrayList;");
-            jobject clks = cl_fid ? env->GetObjectField(clk_ctrl, cl_fid) : nullptr;
-            if (clks && !env->ExceptionCheck()) {
-                const jint n = env->CallIntMethod(clks, list_size);
+    const int sb_date = prop_int("debug.kpad.sb.date", 1);
+    if (g_jc.clk_ctrl && g_jc.cl_fid) {
+        jobject clks = env->GetObjectField(g_jc.clk_ctrl, g_jc.cl_fid);
+        if (clks && !env->ExceptionCheck()) {
+            const jint n = env->CallIntMethod(clks, g_jc.list_size);
+            bool has_visible_date_clock = false;
+            if (g_jc.miui_clk_cls && g_jc.clk_mode_fid && g_jc.v_get_vis) {
                 for (jint i = 0; i < n; ++i) {
-                    jobject clk = env->CallObjectMethod(clks, list_get, i);
-                    if (clk && env->IsInstanceOf(clk, tv_cls)) {
-                        bool skip = (header_clk_cls && env->IsInstanceOf(clk, header_clk_cls));
-                        if (!skip && v_get_id && res_entry_name) {
-                            jint vid = env->CallIntMethod(clk, v_get_id);
-                            if (!env->ExceptionCheck() && vid != -1) {
-                                jobject res = env->CallObjectMethod(clk, v_get_res);
-                                if (res && !env->ExceptionCheck()) {
-                                    auto jname = reinterpret_cast<jstring>(
-                                        env->CallObjectMethod(res, res_entry_name, vid));
-                                    if (env->ExceptionCheck()) {
-                                        env->ExceptionClear();
-                                        jname = nullptr;
-                                    }
-                                    if (jname) {
+                    jobject clk = env->CallObjectMethod(clks, g_jc.list_get, i);
+                    if (clk && env->IsInstanceOf(clk, g_jc.miui_clk_cls) &&
+                        !(g_jc.header_clk_cls && env->IsInstanceOf(clk, g_jc.header_clk_cls))) {
+                        jint mode = env->GetIntField(clk, g_jc.clk_mode_fid);
+                        jint vis = env->CallIntMethod(clk, g_jc.v_get_vis);
+                        if (!env->ExceptionCheck() && (mode == 1 || mode == 3 || mode == 4) && vis == 0) {
+                            has_visible_date_clock = true;
+                        }
+                        if (env->ExceptionCheck()) env->ExceptionClear();
+                    }
+                    if (clk) env->DeleteLocalRef(clk);
+                }
+            }
+            for (jint i = 0; i < n; ++i) {
+                jobject clk = env->CallObjectMethod(clks, g_jc.list_get, i);
+                if (clk && env->IsInstanceOf(clk, g_jc.tv_cls)) {
+                    bool skip = (g_jc.header_clk_cls && env->IsInstanceOf(clk, g_jc.header_clk_cls));
+                    if (!skip && g_jc.v_get_id && g_jc.res_entry_name) {
+                        jint vid = env->CallIntMethod(clk, g_jc.v_get_id);
+                        if (!env->ExceptionCheck() && vid != -1) {
+                            jobject res = env->CallObjectMethod(clk, g_jc.v_get_res);
+                            if (res && !env->ExceptionCheck()) {
+                                auto jname = reinterpret_cast<jstring>(
+                                    env->CallObjectMethod(res, g_jc.res_entry_name, vid));
+                                if (env->ExceptionCheck()) {
+                                    env->ExceptionClear();
+                                    jname = nullptr;
+                                }
+                                if (jname) {
+                                    const jsize elen = env->GetStringLength(jname);
+                                    if (elen == 8 || elen == 9) {
                                         const char *ename = env->GetStringUTFChars(jname, nullptr);
                                         if (ename) {
                                             if (strcmp(ename, "big_time") == 0 ||
@@ -490,30 +1076,44 @@ void patch_views(JNIEnv *env, int do_order) {
                                             }
                                             env->ReleaseStringUTFChars(jname, ename);
                                         }
-                                        env->DeleteLocalRef(jname);
                                     }
-                                } else if (env->ExceptionCheck()) {
-                                    env->ExceptionClear();
+                                    env->DeleteLocalRef(jname);
                                 }
-                                if (res) env->DeleteLocalRef(res);
                             } else if (env->ExceptionCheck()) {
                                 env->ExceptionClear();
                             }
+                            if (res) env->DeleteLocalRef(res);
+                        } else if (env->ExceptionCheck()) {
+                            env->ExceptionClear();
                         }
-                        if (skip) {
-                            env->DeleteLocalRef(clk);
-                            continue;
-                        }
-                        ++clk_cnt;
-                        jobject cur_tf = env->CallObjectMethod(clk, tv_get_tf);
-                        if (!cur_tf || !env->IsSameObject(cur_tf, g_semibold_tf)) {
-                            env->CallVoidMethod(clk, tv_set_tf, g_semibold_tf);
-                            ++tf_clk_cnt;
-                        }
-                        if (cur_tf) env->DeleteLocalRef(cur_tf);
                     }
-                    if (clk) env->DeleteLocalRef(clk);
+                    if (skip) {
+                        env->DeleteLocalRef(clk);
+                        continue;
+                    }
+                    ++clk_cnt;
+                    jobject cur_tf = env->CallObjectMethod(clk, g_jc.tv_get_tf);
+                    if (!cur_tf || !env->IsSameObject(cur_tf, g_semibold_tf)) {
+                        env->CallVoidMethod(clk, g_jc.tv_set_tf, g_semibold_tf);
+                        ++tf_clk_cnt;
+                    }
+                    if (cur_tf) env->DeleteLocalRef(cur_tf);
+                    apply_tnum_tv(env, clk);
+
+                    if (g_jc.miui_clk_cls && g_jc.clk_mode_fid && g_jc.clk_set_mode_mid &&
+                        env->IsInstanceOf(clk, g_jc.miui_clk_cls)) {
+                        jint mode = env->GetIntField(clk, g_jc.clk_mode_fid);
+                        if (!env->ExceptionCheck()) {
+                            if (!has_visible_date_clock && sb_date == 1 && mode == 0) {
+                                env->CallVoidMethod(clk, g_jc.clk_set_mode_mid, 2);
+                            } else if ((has_visible_date_clock || sb_date == 0) && mode == 2) {
+                                env->CallVoidMethod(clk, g_jc.clk_set_mode_mid, 0);
+                            }
+                        }
+                        if (env->ExceptionCheck()) env->ExceptionClear();
+                    }
                 }
+                if (clk) env->DeleteLocalRef(clk);
             }
         }
     }
@@ -526,25 +1126,346 @@ void patch_views(JNIEnv *env, int do_order) {
     cleanup();
 }
 
+bool ensure_ls_filter_class(JNIEnv *env, jobject parent_cl) {
+    if (g_ls_filter_cls) return true;
+    if (g_ls_filter_init_tried) return false;
+    g_ls_filter_init_tried = true;
+
+    const jsize dex_len = static_cast<jsize>(sizeof(kLsDateFilterDex));
+    jbyteArray jdex = env->NewByteArray(dex_len);
+    if (!jdex || env->ExceptionCheck()) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return false;
+    }
+    env->SetByteArrayRegion(jdex, 0, dex_len,
+                            reinterpret_cast<const jbyte *>(kLsDateFilterDex));
+
+    jclass bb_cls = env->FindClass("java/nio/ByteBuffer");
+    jmethodID bb_wrap = bb_cls
+                            ? env->GetStaticMethodID(bb_cls, "wrap", "([B)Ljava/nio/ByteBuffer;")
+                            : nullptr;
+    jobject bb = (bb_wrap && !env->ExceptionCheck())
+                     ? env->CallStaticObjectMethod(bb_cls, bb_wrap, jdex)
+                     : nullptr;
+
+    jclass imd_cls = (!env->ExceptionCheck() && bb)
+                         ? env->FindClass("dalvik/system/InMemoryDexClassLoader")
+                         : nullptr;
+    jmethodID imd_ctor =
+        (imd_cls && !env->ExceptionCheck())
+            ? env->GetMethodID(imd_cls, "<init>", "(Ljava/nio/ByteBuffer;Ljava/lang/ClassLoader;)V")
+            : nullptr;
+    jobject loader = (imd_ctor && !env->ExceptionCheck())
+                         ? env->NewObject(imd_cls, imd_ctor, bb, parent_cl)
+                         : nullptr;
+
+    jclass cl_cls = (!env->ExceptionCheck() && loader) ? env->FindClass("java/lang/ClassLoader")
+                                                       : nullptr;
+    jmethodID load_cls =
+        (cl_cls && !env->ExceptionCheck())
+            ? env->GetMethodID(cl_cls, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;")
+            : nullptr;
+    jstring jname = load_cls ? env->NewStringUTF("KpadLsDateFilter") : nullptr;
+    jclass fcls = (jname && !env->ExceptionCheck())
+                      ? reinterpret_cast<jclass>(env->CallObjectMethod(loader, load_cls, jname))
+                      : nullptr;
+
+    if (fcls && !env->ExceptionCheck()) {
+        jmethodID ctor = env->GetMethodID(
+            fcls, "<init>", "(Landroid/widget/TextView;Landroid/graphics/Typeface;Z)V");
+        jmethodID upd =
+            env->GetMethodID(fcls, "updateConfig", "(Landroid/graphics/Typeface;Z)V");
+        if (ctor && upd && !env->ExceptionCheck()) {
+            g_ls_filter_cls = reinterpret_cast<jclass>(env->NewGlobalRef(fcls));
+            g_ls_filter_ctor = ctor;
+            g_ls_filter_upd = upd;
+            logi("ls_filter class loaded (%zu bytes)", sizeof(kLsDateFilterDex));
+        } else {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            logi("ls_filter method lookup failed");
+        }
+    } else {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        logi("ls_filter class load failed");
+    }
+
+    if (jname) env->DeleteLocalRef(jname);
+    if (fcls) env->DeleteLocalRef(fcls);
+    if (cl_cls) env->DeleteLocalRef(cl_cls);
+    if (loader) env->DeleteLocalRef(loader);
+    if (imd_cls) env->DeleteLocalRef(imd_cls);
+    if (bb) env->DeleteLocalRef(bb);
+    if (bb_cls) env->DeleteLocalRef(bb_cls);
+    env->DeleteLocalRef(jdex);
+    return g_ls_filter_cls != nullptr;
+}
+
+void patch_lockscreen_date_views(JNIEnv *env, int ls_wght, int ganzhi, int64_t now_ms) {
+    if (env->PushLocalFrame(48) < 0) return;
+
+    auto cleanup = [&]() {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        env->PopLocalFrame(nullptr);
+    };
+
+    if (!g_ls_date_tf || g_ls_date_wght != ls_wght) {
+        if (g_semibold_tf && ls_wght == prop_int("debug.kpad.sb.wght", 600)) {
+            if (g_ls_date_tf) env->DeleteGlobalRef(g_ls_date_tf);
+            g_ls_date_tf = env->NewGlobalRef(g_semibold_tf);
+            g_ls_date_wght = ls_wght;
+        } else {
+            bool used_custom = false;
+            jobject tf = build_semibold_typeface(env, ls_wght, used_custom);
+            if (tf && !env->ExceptionCheck()) {
+                if (g_ls_date_tf) env->DeleteGlobalRef(g_ls_date_tf);
+                g_ls_date_tf = env->NewGlobalRef(tf);
+                g_ls_date_wght = ls_wght;
+            }
+        }
+    }
+    if (!g_ls_date_tf) return cleanup();
+    if (!ensure_ls_jni(env)) return cleanup();
+
+    jobject views_list = env->GetObjectField(g_jc.wmg, g_jc.wmg_views_fid);
+    if (!views_list || env->ExceptionCheck()) return cleanup();
+
+    const jint root_n = env->CallIntMethod(views_list, g_jc.list_size);
+    if (env->ExceptionCheck()) return cleanup();
+
+    std::vector<jobject> stack;
+    stack.reserve(64);
+    jint root_hash = 0;
+    for (jint i = 0; i < root_n; ++i) {
+        jobject rv = env->CallObjectMethod(views_list, g_jc.list_get, i);
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            break;
+        }
+        if (rv) {
+            if (g_jc.sys_cls && g_jc.sys_idhash) {
+                root_hash ^= env->CallStaticIntMethod(g_jc.sys_cls, g_jc.sys_idhash, rv);
+            }
+            stack.push_back(rv);
+        }
+    }
+
+    // KpadLsDateFilter handles synchronous setText() interception at 0ms.
+    // After 15s warmup, skip full 2048-node View tree walks for 15s when root window set is unchanged.
+    if (g_first_hit_ms != 0 && (now_ms - g_first_hit_ms >= 15000) &&
+        root_n == g_last_mviews_count && root_hash == g_last_mviews_hash &&
+        (now_ms - g_last_ls_walk_ms < 15000)) {
+        for (jobject rem : stack) env->DeleteLocalRef(rem);
+        return cleanup();
+    }
+    g_last_mviews_count = root_n;
+    g_last_mviews_hash = root_hash;
+    g_last_ls_walk_ms = now_ms;
+
+    const bool has_filter_cls = ensure_ls_filter_class(env, g_app_cl);
+
+    int visited = 0;
+    while (!stack.empty() && visited < 2048) {
+        jobject cur = stack.back();
+        stack.pop_back();
+        ++visited;
+
+        if (env->IsInstanceOf(cur, g_jc.cta_cls)) {
+            bool changed = false;
+            if (has_filter_cls && g_jc.if_cls && g_jc.tv_get_filters && g_jc.tv_set_filters) {
+                auto filters = reinterpret_cast<jobjectArray>(
+                    env->CallObjectMethod(cur, g_jc.tv_get_filters));
+                if (!env->ExceptionCheck()) {
+                    const jsize old_len = filters ? env->GetArrayLength(filters) : 0;
+                    bool found_f = false;
+                    for (jsize fi = 0; fi < old_len; ++fi) {
+                        jobject el = env->GetObjectArrayElement(filters, fi);
+                        if (el && env->IsInstanceOf(el, g_ls_filter_cls)) {
+                            env->CallVoidMethod(el, g_ls_filter_upd, g_ls_date_tf,
+                                                ganzhi != 0 ? JNI_TRUE : JNI_FALSE);
+                            found_f = true;
+                        }
+                        if (el) env->DeleteLocalRef(el);
+                        if (found_f) break;
+                    }
+                    if (!found_f) {
+                        jobject nf = env->NewObject(
+                            g_ls_filter_cls, g_ls_filter_ctor, cur, g_ls_date_tf,
+                            ganzhi != 0 ? JNI_TRUE : JNI_FALSE);
+                        if (nf && !env->ExceptionCheck()) {
+                            jobjectArray merged = env->NewObjectArray(old_len + 1, g_jc.if_cls, nullptr);
+                            if (merged && !env->ExceptionCheck()) {
+                                for (jsize fi = 0; fi < old_len; ++fi) {
+                                    jobject el = env->GetObjectArrayElement(filters, fi);
+                                    env->SetObjectArrayElement(merged, fi, el);
+                                    if (el) env->DeleteLocalRef(el);
+                                }
+                                env->SetObjectArrayElement(merged, old_len, nf);
+                                env->CallVoidMethod(cur, g_jc.tv_set_filters, merged);
+                                if (!env->ExceptionCheck()) {
+                                    logi("ls_filter attached (%s)", g_is_aod ? "aod" : "sysui");
+                                }
+                                env->DeleteLocalRef(merged);
+                            }
+                            env->DeleteLocalRef(nf);
+                        }
+                    }
+                }
+                if (env->ExceptionCheck()) env->ExceptionClear();
+                if (filters) env->DeleteLocalRef(filters);
+            }
+            jobject cur_tf = env->CallObjectMethod(cur, g_jc.tv_get_tf);
+            if (!env->ExceptionCheck() && (!cur_tf || !env->IsSameObject(cur_tf, g_ls_date_tf))) {
+                env->CallVoidMethod(cur, g_jc.tv_set_tf, g_ls_date_tf);
+                changed = true;
+            }
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            if (cur_tf) env->DeleteLocalRef(cur_tf);
+
+            if (g_is_aod && g_jc.tv_get_sz && g_jc.tv_set_sz && g_jc.v_get_res &&
+                g_jc.res_dm && g_jc.dm_density) {
+                jobject res = env->CallObjectMethod(cur, g_jc.v_get_res);
+                jobject dm = (res && !env->ExceptionCheck()) ? env->CallObjectMethod(res, g_jc.res_dm) : nullptr;
+                if (dm && !env->ExceptionCheck()) {
+                    jfloat density = env->GetFloatField(dm, g_jc.dm_density);
+                    jfloat cur_sz = env->CallFloatMethod(cur, g_jc.tv_get_sz);
+                    jfloat target_sz = 21.5f * density;
+                    if (!env->ExceptionCheck() && density > 0.5f && std::fabs(cur_sz - target_sz) > 0.5f) {
+                        env->CallVoidMethod(cur, g_jc.tv_set_sz, 0 /* COMPLEX_UNIT_PX */, target_sz);
+                        changed = true;
+                    }
+                }
+                if (env->ExceptionCheck()) env->ExceptionClear();
+                if (dm) env->DeleteLocalRef(dm);
+                if (res) env->DeleteLocalRef(res);
+            }
+
+            if (ganzhi != 0 && g_jc.line_type_fid && g_jc.cal_fid && g_jc.cal_fmt &&
+                g_jc.v_get_ctx && g_jc.jfmt_gz && g_jc.jfmt_ln) {
+                jint line_type = env->GetIntField(cur, g_jc.line_type_fid);
+                if (!env->ExceptionCheck() && line_type == 103) {
+                    jobject cal = env->GetObjectField(cur, g_jc.cal_fid);
+                    jobject ctx = env->CallObjectMethod(cur, g_jc.v_get_ctx);
+                    if (cal && ctx && !env->ExceptionCheck()) {
+                        auto jgz = reinterpret_cast<jstring>(
+                            env->CallObjectMethod(cal, g_jc.cal_fmt, ctx, g_jc.jfmt_gz));
+                        auto jln = (!env->ExceptionCheck())
+                                       ? reinterpret_cast<jstring>(
+                                             env->CallObjectMethod(cal, g_jc.cal_fmt, ctx, g_jc.jfmt_ln))
+                                       : nullptr;
+                        jobject jcs = (!env->ExceptionCheck())
+                                          ? env->CallObjectMethod(cur, g_jc.tv_get_text)
+                                          : nullptr;
+                        auto jcur_str = (jcs && !env->ExceptionCheck())
+                                            ? reinterpret_cast<jstring>(
+                                                  env->CallObjectMethod(jcs, g_jc.cs_tostr))
+                                            : nullptr;
+
+                        if (jgz && jln && jcur_str && !env->ExceptionCheck()) {
+                            const char *gz_c = env->GetStringUTFChars(jgz, nullptr);
+                            const char *ln_c = env->GetStringUTFChars(jln, nullptr);
+                            const char *cur_c = env->GetStringUTFChars(jcur_str, nullptr);
+                            if (gz_c && ln_c && cur_c) {
+                                std::string cur_s(cur_c);
+                                size_t sp = cur_s.find(' ');
+                                if (sp != std::string::npos && sp > 0 && gz_c[0] != '\0') {
+                                    std::string tail = cur_s.substr(sp + 1);
+                                    if (!tail.empty() && tail.rfind(gz_c, 0) != 0) {
+                                        std::string desired = cur_s.substr(0, sp + 1) + gz_c + tail;
+                                        jstring jdesired = env->NewStringUTF(desired.c_str());
+                                        env->CallVoidMethod(cur, g_jc.tv_set_text, jdesired);
+                                        env->DeleteLocalRef(jdesired);
+                                        changed = true;
+                                        logi("ls_date updated (%s): %s -> %s",
+                                             g_is_aod ? "aod" : "sysui", cur_s.c_str(), desired.c_str());
+                                    }
+                                }
+                            }
+                            if (gz_c) env->ReleaseStringUTFChars(jgz, gz_c);
+                            if (ln_c) env->ReleaseStringUTFChars(jln, ln_c);
+                            if (cur_c) env->ReleaseStringUTFChars(jcur_str, cur_c);
+                        }
+                        if (jcur_str) env->DeleteLocalRef(jcur_str);
+                        if (jcs) env->DeleteLocalRef(jcs);
+                        if (jln) env->DeleteLocalRef(jln);
+                        if (jgz) env->DeleteLocalRef(jgz);
+                    }
+                    if (env->ExceptionCheck()) env->ExceptionClear();
+                    if (ctx) env->DeleteLocalRef(ctx);
+                    if (cal) env->DeleteLocalRef(cal);
+                }
+            }
+
+            if (changed && g_jc.v_req_layout) {
+                env->CallVoidMethod(cur, g_jc.v_req_layout);
+                if (env->ExceptionCheck()) env->ExceptionClear();
+            }
+        } else if (env->IsInstanceOf(cur, g_jc.vg_cls)) {
+            jint cnt = env->CallIntMethod(cur, g_jc.vg_count);
+            if (!env->ExceptionCheck() && cnt > 0) {
+                for (jint c = 0; c < cnt; ++c) {
+                    jobject ch = env->CallObjectMethod(cur, g_jc.vg_child, c);
+                    if (env->ExceptionCheck()) {
+                        env->ExceptionClear();
+                        break;
+                    }
+                    if (ch) stack.push_back(ch);
+                }
+            } else if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+            }
+        }
+        env->DeleteLocalRef(cur);
+    }
+    for (jobject rem : stack) {
+        env->DeleteLocalRef(rem);
+    }
+
+    cleanup();
+}
+
 jint hook_println_native(JNIEnv *env, jclass clazz, jint bufID, jint prio, jstring tag,
                          jstring msg) {
     if (gettid() == getpid() &&
         !g_busy.exchange(true, std::memory_order_acq_rel)) {
-        const int en = prop_int("debug.kpad.sb.en", 1);
-        if (en != 0) {
+        const int sb_en = prop_int("debug.kpad.sb.en", 1);
+        const int ls_en = prop_int("debug.kpad.ls.en", 1);
+        const int64_t now = monotonic_ms();
+        if (g_first_hit_ms == 0) g_first_hit_ms = now;
+        const int64_t interval_ms = (now - g_first_hit_ms < 5000) ? 500 : 2000;
+
+        if (g_is_systemui && sb_en != 0) {
             const int wght = std::clamp(prop_int("debug.kpad.sb.wght", 600), 400, 700);
             const int order = prop_int("debug.kpad.sb.order", 1);
             if (!g_tf_patched) {
                 patch_typefaces(env, wght);
             }
-            if (g_tf_patched) {
-                const int64_t now = monotonic_ms();
-                if (g_first_hit_ms == 0) g_first_hit_ms = now;
-                const int64_t interval_ms = (now - g_first_hit_ms < 5000) ? 500 : 3000;
-                if (now - g_last_sweep_ms >= interval_ms) {
-                    g_last_sweep_ms = now;
-                    patch_views(env, order);
+            bool is_privacy_log = false;
+            if (g_tf_patched && tag && env->GetStringLength(tag) == 20) {
+                const char *tc = env->GetStringUTFChars(tag, nullptr);
+                if (tc) {
+                    is_privacy_log = (strcmp(tc, "PrivacyNewController") == 0);
+                    env->ReleaseStringUTFChars(tag, tc);
                 }
+            }
+            if (g_tf_patched && is_privacy_log) {
+                patch_privacy(env);
+            }
+            if (g_tf_patched && now - g_last_sweep_ms >= interval_ms) {
+                g_last_sweep_ms = now;
+                patch_views(env, order);
+                patch_privacy(env);
+                if (ls_en != 0) {
+                    const int ls_wght = std::clamp(prop_int("debug.kpad.ls.wght", 600), 400, 700);
+                    const int ganzhi = prop_int("debug.kpad.ls.ganzhi", 1);
+                    patch_lockscreen_date_views(env, ls_wght, ganzhi, now);
+                }
+            }
+        } else if ((g_is_systemui || g_is_aod) && ls_en != 0) {
+            if (now - g_last_sweep_ms >= interval_ms) {
+                g_last_sweep_ms = now;
+                const int ls_wght = std::clamp(prop_int("debug.kpad.ls.wght", 600), 400, 700);
+                const int ganzhi = prop_int("debug.kpad.ls.ganzhi", 1);
+                patch_lockscreen_date_views(env, ls_wght, ganzhi, now);
             }
         }
         g_busy.store(false, std::memory_order_release);
@@ -571,12 +1492,16 @@ public:
     void postAppSpecialize(const zygisk::AppSpecializeArgs *args) override {
         (void)args;
         std::string proc = pkg_.empty() ? read_cmdline() : pkg_;
-        if (proc != "com.android.systemui") {
+        g_is_systemui = (proc == "com.android.systemui");
+        g_is_aod = (proc.rfind("com.miui.aod", 0) == 0);
+        if (!g_is_systemui && !g_is_aod) {
             api_->setOption(zygisk::DLCLOSE_MODULE_LIBRARY);
             return;
         }
-        if (prop_int("debug.kpad.sb.en", 1) == 0) {
-            logi("disabled by debug.kpad.sb.en=0");
+        const int sb_en = prop_int("debug.kpad.sb.en", 1);
+        const int ls_en = prop_int("debug.kpad.ls.en", 1);
+        if ((g_is_systemui && sb_en == 0 && ls_en == 0) || (g_is_aod && ls_en == 0)) {
+            logi("disabled by debug.kpad.{sb,ls}.en=0 in %s", proc.c_str());
             return;
         }
 

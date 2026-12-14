@@ -1,0 +1,14 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.kpad.ios.controlcenter.overlay"
+    android:versionCode="1"
+    android:versionName="0.1.0">
+    <uses-sdk android:minSdkVersion="35" android:targetSdkVersion="36" />
+    <overlay
+        android:targetPackage="miui.systemui.plugin"
+        android:isStatic="true"
+        android:priority="100" />
+    <application
+        android:label="KPadIosControlCenterOverlay"
+        android:hasCode="false"
+        android:extractNativeLibs="false" />
+</manifest>

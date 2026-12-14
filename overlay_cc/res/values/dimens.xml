@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="control_center_universal_corner_radius">35.75dp</dimen>
+    <dimen name="control_center_wordless_mode_corner_radius">28.0dp</dimen>
+    <dimen name="media_player_cover_radius">14.0dp</dimen>
+    <dimen name="brightness_panel_slider_radius">42.0dp</dimen>
+    <dimen name="o3_miui_cc_volume_radius">42.0dp</dimen>
+</resources>

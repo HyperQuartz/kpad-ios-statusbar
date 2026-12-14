@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="control_center_universal_corner_radius">28.6dp</dimen>
+    <dimen name="control_center_wordless_mode_corner_radius">22.4dp</dimen>
+</resources>

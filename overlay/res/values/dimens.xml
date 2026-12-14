@@ -22,4 +22,14 @@
     <dimen name="pad_clock_padding_end">2.0dp</dimen>
     <dimen name="status_bar_padding_start">8.0dp</dimen>
     <dimen name="status_bar_padding_end">8.0dp</dimen>
+
+    <!-- iPadOS lockscreen date line sizing & spacing -->
+    <dimen name="classic_plus_classic_max_text_area_text_size">21.5dp</dimen>
+    <dimen name="classic_plus_text_area_height">29.0dp</dimen>
+    <dimen name="miui_all_in_one_gap_between_text_area_and_time">8.0dp</dimen>
+
+    <!-- iPadOS privacy indicator dot sizing & padding -->
+    <dimen name="header_privacy_container_dot_size">6.0dp</dimen>
+    <dimen name="header_privacy_container_dot_margin">4.0dp</dimen>
+    <dimen name="privacy_dot_padding_start">4.0dp</dimen>
 </resources>

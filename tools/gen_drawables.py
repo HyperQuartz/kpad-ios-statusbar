@@ -480,7 +480,17 @@ def main() -> None:
     )
     write_hotspot_links(os.path.join(out_dir, "stat_sys_hotspot.xml"), "#ffffffff")
     write_airplay(os.path.join(out_dir, "stat_sys_cast.xml"), "#ffffffff")
-    count += 6
+    # Apple SF Symbols privacy icons (video.fill & mic.fill)
+    write_vector(
+        os.path.join(out_dir, "status_bar_privacy_camera.xml"), 13, 12,
+        '    <path android:fillColor="#ffffffff" android:pathData="M2.1,2.4 H7.3 A1.3,1.3 0 0,1 8.6,3.7 V8.3 A1.3,1.3 0 0,1 7.3,9.6 H2.1 A1.3,1.3 0 0,1 0.8,8.3 V3.7 A1.3,1.3 0 0,1 2.1,2.4 Z M9.4,4.45 L11.55,3.1 A0.5,0.5 0 0,1 12.3,3.53 V8.47 A0.5,0.5 0 0,1 11.55,8.9 L9.4,7.55 Z" />\n',
+    )
+    write_vector(
+        os.path.join(out_dir, "status_bar_privacy_micphone.xml"), 11, 13,
+        '    <path android:fillColor="#ffffffff" android:pathData="M5.5,1.2 A1.85,1.85 0 0,1 7.35,3.05 V6.15 A1.85,1.85 0 0,1 3.65,6.15 V3.05 A1.85,1.85 0 0,1 5.5,1.2 Z" />\n'
+        '    <path android:strokeColor="#ffffffff" android:strokeWidth="1.2" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M2.45,6.1 A3.05,3.05 0 0,0 8.55,6.1 M5.5,9.15 V11.2 M3.85,11.2 H7.15" />\n',
+    )
+    count += 8
 
     print(f"generated {count} drawables in {out_dir}")
 

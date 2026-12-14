@@ -6,4 +6,8 @@
     <color name="status_bar_battery_power_save">#ffffcc00</color>
     <color name="light_mode_icon_color_single_tone">#ffffffff</color>
     <color name="dark_mode_icon_color_single_tone">#ff000000</color>
+    <color name="privacy_chip_background">#ff30d158</color>
+    <color name="privacy_chip_location_only_background">#ff007aff</color>
+    <color name="privacy_icon_button_green">#ff30d158</color>
+    <color name="privacy_icon_button_blue">#ff007aff</color>
 </resources>
