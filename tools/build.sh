@@ -85,13 +85,17 @@ done
 if [ -x "$NDKBIN/clang++.exe" ]; then
   CXX="$NDKBIN/clang++.exe"
   STRIP="$NDKBIN/llvm-strip.exe"
+  READELF="$NDKBIN/llvm-readelf.exe"
+  NM="$NDKBIN/llvm-nm.exe"
 else
   CXX="$NDKBIN/clang++"
   STRIP="$NDKBIN/llvm-strip"
+  READELF="$NDKBIN/llvm-readelf"
+  NM="$NDKBIN/llvm-nm"
 fi
 
-mkdir -p "$ROOT/build/zygisk" "$ROOT/dist" "$ROOT/overlay/res/drawable"
-rm -f "$ROOT/overlay/res/drawable"/*.xml
+mkdir -p "$ROOT/build/zygisk" "$ROOT/dist" "$ROOT/overlay/res/drawable" "$ROOT/overlay/res/drawable-night" "$ROOT/overlay_cc/res/drawable"
+rm -f "$ROOT/overlay/res/drawable"/*.xml "$ROOT/overlay/res/drawable-night"/*.xml "$ROOT/overlay_cc/res/drawable"/*.xml
 
 ROOT_W="$(to_host_path "$ROOT")"
 PY_CMD="python"
@@ -164,7 +168,7 @@ echo "verified APK: $CC_OUT_APK"
 cd "$ROOT"
 rm -rf "$ROOT/build/java_cls" "$ROOT/build/java_dex"
 mkdir -p "$ROOT/build/java_cls" "$ROOT/build/java_dex"
-"$JAVAC" -source 8 -target 8 -encoding UTF-8 -cp "$PLATFORM_JAR_W" \
+"$JAVAC" -Xlint:-options -source 8 -target 8 -encoding UTF-8 -cp "$PLATFORM_JAR_W" \
   -d "$(to_host_path "$ROOT/build/java_cls")" \
   "$(to_host_path "$ROOT/src/java/KpadLsDateFilter.java")"
 "$D8" --min-api 26 --output "$(to_host_path "$ROOT/build/java_dex")" \
@@ -184,18 +188,30 @@ PY
 
 "$CXX" \
   --target=aarch64-linux-android26 \
-  -shared -fPIC -O2 -std=c++17 \
+  -shared -fPIC -O3 -flto=thin -std=c++17 \
+  -fno-exceptions -fno-rtti \
+  -fvisibility=hidden -fvisibility-inlines-hidden \
   -ffunction-sections -fdata-sections \
+  -mbranch-protection=standard \
   -Wall -Wextra \
   -I"src" \
   -I"build" \
   "src/statusbar_ios.cpp" \
   -o "build/zygisk/arm64-v8a.so" \
   -llog -static-libstdc++ \
-  -Wl,--gc-sections -Wl,--no-undefined
+  -Wl,--gc-sections -Wl,--icf=safe -Wl,--exclude-libs,ALL \
+  -Wl,-z,max-page-size=16384 -Wl,--version-script=src/exports.map -Wl,--no-undefined
 
-"$STRIP" --strip-unneeded "build/zygisk/arm64-v8a.so"
+"$STRIP" --strip-all "build/zygisk/arm64-v8a.so"
 echo "built: $ROOT/build/zygisk/arm64-v8a.so ($(stat -c %s "$ROOT/build/zygisk/arm64-v8a.so") bytes)"
+
+if [ -x "$NM" ]; then
+  EXPORTS="$("$NM" -D --defined-only "build/zygisk/arm64-v8a.so" | awk '{print $NF}' | tr '\n' ',' | sed 's/,$//')"
+  [ "$EXPORTS" = "zygisk_module_entry" ] || { echo "ELF export check failed: $EXPORTS" >&2; exit 1; }
+fi
+if [ -x "$READELF" ]; then
+  "$READELF" -l "build/zygisk/arm64-v8a.so" | awk '/LOAD/ { align=$NF; if (strtonum(align) < 16384) { print "BAD ALIGN: " $0 > "/dev/stderr"; exit 1 } }'
+fi
 
 PROP_VER="$(sed -n 's/^version=//p' "$ROOT/module/module.prop" | head -n 1 || echo "v2.0.0")"
 OUT_ZIP="$(to_host_path "$ROOT/dist/kpad-ios-statusbar-${PROP_VER}.zip")"

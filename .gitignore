@@ -1,6 +1,9 @@
 build/
 dist/
+.mimosa/
 overlay/res/drawable/
+overlay/res/drawable-night/
+overlay_cc/res/drawable/
 *.zip
 *.apk
 *.idsig

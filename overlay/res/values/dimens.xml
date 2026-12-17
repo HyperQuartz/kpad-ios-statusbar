@@ -20,8 +20,9 @@
 
     <dimen name="pad_clock_padding_start">2.0dp</dimen>
     <dimen name="pad_clock_padding_end">2.0dp</dimen>
-    <dimen name="status_bar_padding_start">8.0dp</dimen>
-    <dimen name="status_bar_padding_end">8.0dp</dimen>
+    <dimen name="rounded_corner_content_padding">30.0dp</dimen>
+    <dimen name="status_bar_padding_start">12.0dp</dimen>
+    <dimen name="status_bar_padding_end">12.0dp</dimen>
 
     <!-- iPadOS lockscreen date line sizing & spacing -->
     <dimen name="classic_plus_classic_max_text_area_text_size">21.5dp</dimen>

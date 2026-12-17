@@ -65,9 +65,12 @@ bool g_is_systemui = false;
 bool g_is_aod = false;
 bool g_tf_patched = false;
 jobject g_semibold_tf = nullptr;
+jobject g_medium_tf = nullptr;
 jobject g_ls_date_tf = nullptr;
 int g_ls_date_wght = -1;
 int64_t g_last_sweep_ms = 0;
+int64_t g_last_cc_walk_ms = 0;
+int64_t g_pending_sb_pad_ms = 0;
 jclass g_ls_filter_cls = nullptr;
 jmethodID g_ls_filter_ctor = nullptr;
 jmethodID g_ls_filter_upd = nullptr;
@@ -80,6 +83,7 @@ jmethodID g_cl_load_cls = nullptr;
 struct SbJniCache {
     bool core_init = false;
     bool sysui_init = false;
+    bool wmg_init = false;
     bool ls_init = false;
 
     jstring tnum_str = nullptr;
@@ -112,6 +116,11 @@ struct SbJniCache {
     jmethodID v_get_id = nullptr;
     jmethodID v_get_vis = nullptr;
     jmethodID v_inv = nullptr;
+    jmethodID v_get_parent = nullptr;
+    jmethodID v_get_pad_l = nullptr;
+    jmethodID v_get_pad_t = nullptr;
+    jmethodID v_get_pad_r = nullptr;
+    jmethodID v_get_pad_b = nullptr;
 
     jclass vg_cls = nullptr;
     jmethodID vg_count = nullptr;
@@ -308,6 +317,11 @@ bool ensure_core_jni(JNIEnv *env) {
         g_jc.v_get_id = env->GetMethodID(g_jc.view_cls, "getId", "()I");
         g_jc.v_get_vis = env->GetMethodID(g_jc.view_cls, "getVisibility", "()I");
         g_jc.v_inv = env->GetMethodID(g_jc.view_cls, "invalidate", "()V");
+        g_jc.v_get_parent = env->GetMethodID(g_jc.view_cls, "getParent", "()Landroid/view/ViewParent;");
+        g_jc.v_get_pad_l = env->GetMethodID(g_jc.view_cls, "getPaddingLeft", "()I");
+        g_jc.v_get_pad_t = env->GetMethodID(g_jc.view_cls, "getPaddingTop", "()I");
+        g_jc.v_get_pad_r = env->GetMethodID(g_jc.view_cls, "getPaddingRight", "()I");
+        g_jc.v_get_pad_b = env->GetMethodID(g_jc.view_cls, "getPaddingBottom", "()I");
     }
 
     g_jc.vg_cls = global_find_cls(env, "android/view/ViewGroup");
@@ -491,12 +505,11 @@ bool ensure_hollow_jni(JNIEnv *env, jobject hview) {
             g_jc.f_lcol && g_jc.f_lwhite && g_jc.f_tp && g_jc.m_upd);
 }
 
-bool ensure_ls_jni(JNIEnv *env) {
+bool ensure_wmg_jni(JNIEnv *env) {
     if (!ensure_core_jni(env)) return false;
-    if (g_jc.ls_init) return (g_jc.cta_cls && g_jc.wmg);
-    g_jc.ls_init = true;
+    if (g_jc.wmg_init) return (g_jc.wmg && g_jc.wmg_views_fid);
+    g_jc.wmg_init = true;
 
-    g_jc.cta_cls = global_load_cls(env, "com.miui.clock.classic.ClassicTextAreaView");
     g_jc.wmg_cls = global_find_cls(env, "android/view/WindowManagerGlobal");
     if (g_jc.wmg_cls) {
         g_jc.wmg_get = env->GetStaticMethodID(g_jc.wmg_cls, "getInstance", "()Landroid/view/WindowManagerGlobal;");
@@ -509,6 +522,16 @@ bool ensure_ls_jni(JNIEnv *env) {
             }
         }
     }
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    return (g_jc.wmg && g_jc.wmg_views_fid);
+}
+
+bool ensure_ls_jni(JNIEnv *env) {
+    if (!ensure_wmg_jni(env)) return false;
+    if (g_jc.ls_init) return (g_jc.cta_cls && g_jc.wmg);
+    g_jc.ls_init = true;
+
+    g_jc.cta_cls = global_load_cls(env, "com.miui.clock.classic.ClassicTextAreaView");
     if (g_jc.cta_cls) {
         g_jc.line_type_fid = env->GetFieldID(g_jc.cta_cls, "mCurrentLineType", "I");
         g_jc.cal_fid = env->GetFieldID(g_jc.cta_cls, "mCalendar", "Lmiuix/pickerwidget/date/Calendar;");
@@ -532,13 +555,14 @@ bool ensure_ls_jni(JNIEnv *env) {
     return (g_jc.cta_cls && g_jc.wmg && g_jc.wmg_views_fid);
 }
 
-jobject build_semibold_typeface(JNIEnv *env, int wght, bool &used_custom_fallback) {
+jobject build_ios_typeface(JNIEnv *env, int wght, const char *pf_path, int pf_wght,
+                           bool &used_custom_fallback) {
     used_custom_fallback = false;
     if (env->PushLocalFrame(32) < 0) return nullptr;
 
     jobject result = nullptr;
 
-    // Try API 29+ Typeface.CustomFallbackBuilder with SFProText-VF.ttf + PingFangSC-Semibold.ttf
+    // Try API 29+ Typeface.CustomFallbackBuilder with SFProText-VF.ttf + PingFangSC
     jclass file_cls = env->FindClass("java/io/File");
     jclass fb_cls = env->FindClass("android/graphics/fonts/Font$Builder");
     jclass ffb_cls = env->FindClass("android/graphics/fonts/FontFamily$Builder");
@@ -571,9 +595,9 @@ jobject build_semibold_typeface(JNIEnv *env, int wght, bool &used_custom_fallbac
             ffb_init && ffb_build && cfb_init && cfb_add && cfb_sys && cfb_build &&
             !env->ExceptionCheck()) {
             jstring sf_path = env->NewStringUTF("/product/fonts/SFProText-VF.ttf");
-            jstring pf_path = env->NewStringUTF("/product/fonts/PingFangSC-Semibold.ttf");
+            jstring pf_jpath = env->NewStringUTF(pf_path);
             jobject sf_file = env->NewObject(file_cls, file_init, sf_path);
-            jobject pf_file = env->NewObject(file_cls, file_init, pf_path);
+            jobject pf_file = env->NewObject(file_cls, file_init, pf_jpath);
             bool sf_ok = sf_file && !env->ExceptionCheck() &&
                          env->CallBooleanMethod(sf_file, file_exists);
             bool pf_ok = pf_file && !env->ExceptionCheck() &&
@@ -607,7 +631,7 @@ jobject build_semibold_typeface(JNIEnv *env, int wght, bool &used_custom_fallbac
                         ? env->NewObject(fb_cls, fb_init, pf_file)
                         : nullptr;
                 if (pf_builder && !env->ExceptionCheck()) {
-                    env->CallObjectMethod(pf_builder, fb_set_wght, 600);
+                    env->CallObjectMethod(pf_builder, fb_set_wght, pf_wght);
                 }
                 jobject pf_font =
                     (pf_builder && !env->ExceptionCheck())
@@ -670,6 +694,11 @@ jobject build_semibold_typeface(JNIEnv *env, int wght, bool &used_custom_fallbac
     return nullptr;
 }
 
+jobject build_semibold_typeface(JNIEnv *env, int wght, bool &used_custom_fallback) {
+    return build_ios_typeface(env, wght, "/product/fonts/PingFangSC-Semibold.ttf", 600,
+                              used_custom_fallback);
+}
+
 bool patch_typefaces(JNIEnv *env, int wght) {
     if (g_tf_patched) return true;
     if (env->PushLocalFrame(32) < 0) return false;
@@ -699,10 +728,23 @@ bool patch_typefaces(JNIEnv *env, int wght) {
             }
         }
     }
-    logi("built semibold typeface via %s (req_wght=%d, tf.getWeight=%d)",
-         used_custom ? "CustomFallbackBuilder" : "SANS_SERIF", wght, resolved_wght);
+    logi("built semibold typeface via %s (req_wght=%d, tf.getWeight=%d, fonts_link=%d)",
+         used_custom ? "CustomFallbackBuilder" : "SANS_SERIF", wght, resolved_wght,
+         prop_int("debug.kpad.fonts.ready", -1));
 
     g_semibold_tf = env->NewGlobalRef(semibold_tf);
+
+    bool used_med_custom = false;
+    jobject med_tf = build_ios_typeface(env, 500, "/product/fonts/PingFangSC-Medium.ttf", 500,
+                                        used_med_custom);
+    if (med_tf && !env->ExceptionCheck()) {
+        g_medium_tf = env->NewGlobalRef(med_tf);
+        env->DeleteLocalRef(med_tf);
+        logi("built medium typeface via %s (req_wght=500)",
+             used_med_custom ? "CustomFallbackBuilder" : "SANS_SERIF");
+    } else if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+    }
 
     jclass cl_cls = env->GetObjectClass(cl);
     jmethodID load_cls =
@@ -874,6 +916,147 @@ void patch_privacy(JNIEnv *env) {
     cleanup();
 }
 
+bool patch_statusbar_container_padding(JNIEnv *env, jobject start_view, int pad_dp) {
+    if (pad_dp <= 0 || !start_view) return false;
+    if (!g_jc.view_cls || !g_jc.v_get_parent || !g_jc.v_get_pad_l || !g_jc.v_get_pad_t ||
+        !g_jc.v_get_pad_r || !g_jc.v_get_pad_b || !g_jc.v_set_pad || !g_jc.v_req_layout ||
+        !g_jc.v_get_id || !g_jc.v_get_res || !g_jc.res_dm || !g_jc.res_entry_name ||
+        !g_jc.dm_density) {
+        return false;
+    }
+
+    jobject cur = env->NewLocalRef(start_view);
+    if (!cur) return false;
+    bool result = false;
+    for (int depth = 0; depth < 6 && cur; ++depth) {
+        jobject parent = env->CallObjectMethod(cur, g_jc.v_get_parent);
+        env->DeleteLocalRef(cur);
+        cur = nullptr;
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            if (parent) env->DeleteLocalRef(parent);
+            break;
+        }
+        if (!parent) break;
+        if (!env->IsInstanceOf(parent, g_jc.view_cls)) {
+            env->DeleteLocalRef(parent);
+            break;
+        }
+
+        jint vid = env->CallIntMethod(parent, g_jc.v_get_id);
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            env->DeleteLocalRef(parent);
+            break;
+        }
+
+        if (vid == -1) {
+            cur = parent;
+            continue;
+        }
+
+        jobject res = env->CallObjectMethod(parent, g_jc.v_get_res);
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            res = nullptr;
+        }
+        jstring jname = nullptr;
+        if (res) {
+            jname = reinterpret_cast<jstring>(
+                env->CallObjectMethod(res, g_jc.res_entry_name, vid));
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+                jname = nullptr;
+            }
+        }
+        const char *ename = jname ? env->GetStringUTFChars(jname, nullptr) : nullptr;
+        bool hit_contents = false;
+        bool hit_kg_content = false;
+        bool matched = false;
+        if (ename) {
+            hit_contents = (strcmp(ename, "status_bar_contents") == 0);
+            hit_kg_content = (strcmp(ename, "keyguard_status_bar_content") == 0);
+            matched = hit_contents || hit_kg_content;
+        }
+        if (matched) {
+            jobject dm = env->CallObjectMethod(res, g_jc.res_dm);
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+                dm = nullptr;
+            }
+            float density = 2.86875f;
+            if (dm) {
+                jfloat d = env->GetFloatField(dm, g_jc.dm_density);
+                if (!env->ExceptionCheck() && d > 0.5f) density = d;
+                if (env->ExceptionCheck()) env->ExceptionClear();
+            }
+            const int target_px =
+                static_cast<int>(std::lround(static_cast<float>(pad_dp) * density));
+
+            int anc_l = 0, anc_r = 0;
+            const int anc_levels = hit_contents ? 2 : 1;
+            {
+                jobject anc = env->NewLocalRef(parent);
+                for (int lvl = 0; lvl < anc_levels && anc; ++lvl) {
+                    jobject up = env->CallObjectMethod(anc, g_jc.v_get_parent);
+                    env->DeleteLocalRef(anc);
+                    anc = nullptr;
+                    if (env->ExceptionCheck()) {
+                        env->ExceptionClear();
+                        if (up) env->DeleteLocalRef(up);
+                        break;
+                    }
+                    if (!up) break;
+                    if (!env->IsInstanceOf(up, g_jc.view_cls)) {
+                        env->DeleteLocalRef(up);
+                        break;
+                    }
+                    jint pl = env->CallIntMethod(up, g_jc.v_get_pad_l);
+                    jint pr = env->CallIntMethod(up, g_jc.v_get_pad_r);
+                    if (env->ExceptionCheck()) {
+                        env->ExceptionClear();
+                        env->DeleteLocalRef(up);
+                        break;
+                    }
+                    anc_l += static_cast<int>(pl);
+                    anc_r += static_cast<int>(pr);
+                    anc = up;
+                }
+                if (anc) env->DeleteLocalRef(anc);
+            }
+
+            const int des_l = std::max(0, target_px - anc_l);
+            const int des_r = std::max(0, target_px - anc_r);
+            const jint cur_l = env->CallIntMethod(parent, g_jc.v_get_pad_l);
+            const jint cur_t = env->CallIntMethod(parent, g_jc.v_get_pad_t);
+            const jint cur_r = env->CallIntMethod(parent, g_jc.v_get_pad_r);
+            const jint cur_b = env->CallIntMethod(parent, g_jc.v_get_pad_b);
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+            } else if (cur_l != des_l || cur_r != des_r) {
+                env->CallVoidMethod(parent, g_jc.v_set_pad, des_l, cur_t, des_r, cur_b);
+                env->CallVoidMethod(parent, g_jc.v_req_layout);
+                if (env->ExceptionCheck()) env->ExceptionClear();
+                logi("sb_pad[%s]: target=%d anc=%d/%d pad=%d/%d -> %d/%d",
+                     ename, target_px, anc_l, anc_r,
+                     static_cast<int>(cur_l), static_cast<int>(cur_r), des_l, des_r);
+                result = true;
+            }
+            if (dm) env->DeleteLocalRef(dm);
+        }
+        if (ename) env->ReleaseStringUTFChars(jname, ename);
+        if (jname) env->DeleteLocalRef(jname);
+        if (res) env->DeleteLocalRef(res);
+        if (matched) {
+            env->DeleteLocalRef(parent);
+            break;
+        }
+        cur = parent;
+    }
+    if (cur) env->DeleteLocalRef(cur);
+    return result;
+}
+
 void patch_views(JNIEnv *env, int do_order) {
     if (!g_semibold_tf || !ensure_sysui_jni(env)) return;
     if (env->PushLocalFrame(32) < 0) return;
@@ -883,7 +1066,8 @@ void patch_views(JNIEnv *env, int do_order) {
         env->PopLocalFrame(nullptr);
     };
 
-    int bat_cnt = 0, rtl_cnt = 0, tf_bat_cnt = 0, clk_cnt = 0, tf_clk_cnt = 0;
+    int bat_cnt = 0, rtl_cnt = 0, tf_bat_cnt = 0, clk_cnt = 0, tf_clk_cnt = 0, pad_cnt = 0;
+    const int sb_pad = std::clamp(prop_int("debug.kpad.sb.pad", 30), 0, 64);
 
     // 1. Patch MiuiBatteryMeterView instances (order: 100% left of battery via RTL + Semibold 600)
     if (g_jc.bat_ctrl && g_jc.bat_view_cls && g_jc.cb_fid) {
@@ -898,6 +1082,7 @@ void patch_views(JNIEnv *env, int do_order) {
                     continue;
                 }
                 ++bat_cnt;
+                if (patch_statusbar_container_padding(env, item, sb_pad)) ++pad_cnt;
                 jobject bat_dig = g_jc.dig_fid ? env->GetObjectField(item, g_jc.dig_fid) : nullptr;
                 jobject pct_cont = g_jc.pct_cont_fid ? env->GetObjectField(item, g_jc.pct_cont_fid) : nullptr;
                 jobject pct_tv = g_jc.pct_tv_fid ? env->GetObjectField(item, g_jc.pct_tv_fid) : nullptr;
@@ -1092,6 +1277,7 @@ void patch_views(JNIEnv *env, int do_order) {
                         continue;
                     }
                     ++clk_cnt;
+                    if (patch_statusbar_container_padding(env, clk, sb_pad)) ++pad_cnt;
                     jobject cur_tf = env->CallObjectMethod(clk, g_jc.tv_get_tf);
                     if (!cur_tf || !env->IsSameObject(cur_tf, g_semibold_tf)) {
                         env->CallVoidMethod(clk, g_jc.tv_set_tf, g_semibold_tf);
@@ -1118,9 +1304,9 @@ void patch_views(JNIEnv *env, int do_order) {
         }
     }
 
-    if (rtl_cnt > 0 || tf_bat_cnt > 0 || tf_clk_cnt > 0) {
-        logi("applied rtl=%d/%d tf_bat=%d tf_clk=%d/%d",
-             rtl_cnt, bat_cnt, tf_bat_cnt, tf_clk_cnt, clk_cnt);
+    if (rtl_cnt > 0 || tf_bat_cnt > 0 || tf_clk_cnt > 0 || pad_cnt > 0) {
+        logi("applied rtl=%d/%d tf_bat=%d tf_clk=%d/%d pad=%d",
+             rtl_cnt, bat_cnt, tf_bat_cnt, tf_clk_cnt, clk_cnt, pad_cnt);
     }
 
     cleanup();
@@ -1423,10 +1609,201 @@ void patch_lockscreen_date_views(JNIEnv *env, int ls_wght, int ganzhi, int64_t n
     cleanup();
 }
 
+void patch_cc_fonts(JNIEnv *env, int64_t now_ms) {
+    if (prop_int("debug.kpad.cc.font", 1) == 0) return;
+    if (!g_semibold_tf || !g_medium_tf) return;
+    if (now_ms - g_last_cc_walk_ms < 1000) return;
+    g_last_cc_walk_ms = now_ms;
+
+    if (!ensure_wmg_jni(env)) return;
+    if (env->PushLocalFrame(64) < 0) return;
+    auto cleanup = [&]() {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        env->PopLocalFrame(nullptr);
+    };
+
+    jobject views_list = env->GetObjectField(g_jc.wmg, g_jc.wmg_views_fid);
+    if (!views_list || env->ExceptionCheck()) return cleanup();
+
+    const jint root_n = env->CallIntMethod(views_list, g_jc.list_size);
+    if (env->ExceptionCheck()) return cleanup();
+
+    enum CcCtx : uint8_t {
+        CC_NONE = 0,
+        CC_BIG_TILE = 1,
+        CC_MEDIA = 2,
+        CC_QS_TILE = 3,
+        CC_DEVICE_CENTER = 4,
+        CC_CUSTOMIZE_BTN = 5,
+    };
+    struct WalkItem {
+        jobject view;
+        bool in_cc;
+        uint8_t ctx;
+    };
+    std::vector<WalkItem> stack;
+    stack.reserve(128);
+
+    for (jint i = 0; i < root_n; ++i) {
+        jobject rv = env->CallObjectMethod(views_list, g_jc.list_get, i);
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            break;
+        }
+        if (!rv) continue;
+        jint vis = g_jc.v_get_vis ? env->CallIntMethod(rv, g_jc.v_get_vis) : 0;
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            vis = 0;
+        }
+        if (vis == 0) {
+            stack.push_back({rv, false, CC_NONE});
+        } else {
+            env->DeleteLocalRef(rv);
+        }
+    }
+
+    int semi_cnt = 0;
+    int med_cnt = 0;
+    int visited = 0;
+
+    while (!stack.empty() && visited < 2400) {
+        WalkItem item = stack.back();
+        stack.pop_back();
+        ++visited;
+
+        jobject cur = item.view;
+        bool in_cc = item.in_cc;
+        uint8_t ctx = item.ctx;
+
+        std::string ename;
+        if (g_jc.v_get_id && g_jc.v_get_res && g_jc.res_entry_name) {
+            jint vid = env->CallIntMethod(cur, g_jc.v_get_id);
+            if (!env->ExceptionCheck() && vid != -1) {
+                jobject res = env->CallObjectMethod(cur, g_jc.v_get_res);
+                if (res && !env->ExceptionCheck()) {
+                    auto jname = reinterpret_cast<jstring>(
+                        env->CallObjectMethod(res, g_jc.res_entry_name, vid));
+                    if (env->ExceptionCheck()) {
+                        env->ExceptionClear();
+                        jname = nullptr;
+                    }
+                    if (jname) {
+                        const char *cs = env->GetStringUTFChars(jname, nullptr);
+                        if (cs) {
+                            ename.assign(cs);
+                            env->ReleaseStringUTFChars(jname, cs);
+                        }
+                        env->DeleteLocalRef(jname);
+                    }
+                } else if (env->ExceptionCheck()) {
+                    env->ExceptionClear();
+                }
+                if (res) env->DeleteLocalRef(res);
+            } else if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+            }
+        }
+
+        if (!in_cc && (ename == "main_panel_container" || ename == "control_center_secondary")) {
+            in_cc = true;
+        }
+        if (in_cc) {
+            if (ename == "big_tile") {
+                ctx = CC_BIG_TILE;
+            } else if (ename == "media_player" || ename == "miplay_view") {
+                ctx = CC_MEDIA;
+            } else if (ename == "qs_tile") {
+                ctx = CC_QS_TILE;
+            } else if (ename == "smart_home_panel" || ename == "device_center") {
+                ctx = CC_DEVICE_CENTER;
+            } else if (ename == "qs_customize_button") {
+                ctx = CC_CUSTOMIZE_BTN;
+            }
+        }
+
+        if (in_cc && env->IsInstanceOf(cur, g_jc.tv_cls)) {
+            const bool is_clk =
+                (g_jc.miui_clk_cls && env->IsInstanceOf(cur, g_jc.miui_clk_cls)) ||
+                (g_jc.header_clk_cls && env->IsInstanceOf(cur, g_jc.header_clk_cls)) ||
+                ename == "big_time" || ename == "date_time" || ename == "clock";
+            if (!is_clk && !ename.empty()) {
+                jobject target_tf = nullptr;
+                bool is_semi = false;
+                if (ename == "title" || ename == "empty_state" || ename == "audio_title" ||
+                    ename == "entry_title" || ename == "top_text" ||
+                    (ctx == CC_CUSTOMIZE_BTN && ename == "text")) {
+                    target_tf = g_semibold_tf;
+                    is_semi = true;
+                } else if (ename == "status" || ename == "artist" || ename == "audio_artist" ||
+                           ename == "tile_label" || ename == "subtitle") {
+                    target_tf = g_medium_tf;
+                }
+                if (target_tf) {
+                    jobject cur_tf = env->CallObjectMethod(cur, g_jc.tv_get_tf);
+                    if (!env->ExceptionCheck() &&
+                        (!cur_tf || !env->IsSameObject(cur_tf, target_tf))) {
+                        env->CallVoidMethod(cur, g_jc.tv_set_tf, target_tf);
+                        if (!env->ExceptionCheck()) {
+                            if (is_semi) ++semi_cnt;
+                            else ++med_cnt;
+                        }
+                    }
+                    if (env->ExceptionCheck()) env->ExceptionClear();
+                    if (cur_tf) env->DeleteLocalRef(cur_tf);
+                    apply_tnum_tv(env, cur);
+                }
+            }
+        } else if (env->IsInstanceOf(cur, g_jc.vg_cls)) {
+            // Skip known non-control-center subtrees when not yet inside CC
+            const bool skip_branch =
+                (!in_cc && (ename == "notification_panel" || ename == "keyguard_clock_container"));
+            if (!skip_branch) {
+                jint cnt = env->CallIntMethod(cur, g_jc.vg_count);
+                if (!env->ExceptionCheck() && cnt > 0) {
+                    for (jint c = 0; c < cnt; ++c) {
+                        jobject ch = env->CallObjectMethod(cur, g_jc.vg_child, c);
+                        if (env->ExceptionCheck()) {
+                            env->ExceptionClear();
+                            break;
+                        }
+                        if (!ch) continue;
+                        jint cvis = g_jc.v_get_vis ? env->CallIntMethod(ch, g_jc.v_get_vis) : 0;
+                        if (env->ExceptionCheck()) {
+                            env->ExceptionClear();
+                            cvis = 0;
+                        }
+                        if (cvis == 0) {
+                            stack.push_back({ch, in_cc, ctx});
+                        } else {
+                            env->DeleteLocalRef(ch);
+                        }
+                    }
+                } else if (env->ExceptionCheck()) {
+                    env->ExceptionClear();
+                }
+            }
+        }
+        env->DeleteLocalRef(cur);
+    }
+
+    for (const WalkItem &rem : stack) {
+        env->DeleteLocalRef(rem.view);
+    }
+    if (semi_cnt > 0 || med_cnt > 0) {
+        logi("cc_font applied semibold=%d medium=%d", semi_cnt, med_cnt);
+    }
+    cleanup();
+}
+
 jint hook_println_native(JNIEnv *env, jclass clazz, jint bufID, jint prio, jstring tag,
                          jstring msg) {
     if (gettid() == getpid() &&
         !g_busy.exchange(true, std::memory_order_acq_rel)) {
+        if (prop_int("debug.kpad.suite.en", 1) == 0) {
+            g_busy.store(false, std::memory_order_release);
+            return orig_println_native(env, clazz, bufID, prio, tag, msg);
+        }
         const int sb_en = prop_int("debug.kpad.sb.en", 1);
         const int ls_en = prop_int("debug.kpad.ls.en", 1);
         const int64_t now = monotonic_ms();
@@ -1440,20 +1817,34 @@ jint hook_println_native(JNIEnv *env, jclass clazz, jint bufID, jint prio, jstri
                 patch_typefaces(env, wght);
             }
             bool is_privacy_log = false;
-            if (g_tf_patched && tag && env->GetStringLength(tag) == 20) {
-                const char *tc = env->GetStringUTFChars(tag, nullptr);
-                if (tc) {
-                    is_privacy_log = (strcmp(tc, "PrivacyNewController") == 0);
-                    env->ReleaseStringUTFChars(tag, tc);
+            if (g_tf_patched && tag) {
+                const jsize tlen = env->GetStringLength(tag);
+                if (tlen == 20 || tlen == 22 || tlen == 25) {
+                    const char *tc = env->GetStringUTFChars(tag, nullptr);
+                    if (tc) {
+                        if (tlen == 20 && strcmp(tc, "PrivacyNewController") == 0) {
+                            is_privacy_log = true;
+                        } else if (tlen == 22 && strcmp(tc, "MiuiPhoneStatusBarView") == 0) {
+                            if (g_pending_sb_pad_ms == 0) g_pending_sb_pad_ms = now + 50;
+                        } else if (tlen == 25 && strcmp(tc, "MiuiKeyguardStatusBarView") == 0) {
+                            if (g_pending_sb_pad_ms == 0) g_pending_sb_pad_ms = now + 20;
+                        }
+                        env->ReleaseStringUTFChars(tag, tc);
+                    }
                 }
             }
             if (g_tf_patched && is_privacy_log) {
                 patch_privacy(env);
             }
+            if (g_tf_patched && g_pending_sb_pad_ms != 0 && now >= g_pending_sb_pad_ms) {
+                g_pending_sb_pad_ms = 0;
+                patch_views(env, order);
+            }
             if (g_tf_patched && now - g_last_sweep_ms >= interval_ms) {
                 g_last_sweep_ms = now;
                 patch_views(env, order);
                 patch_privacy(env);
+                patch_cc_fonts(env, now);
                 if (ls_en != 0) {
                     const int ls_wght = std::clamp(prop_int("debug.kpad.ls.wght", 600), 400, 700);
                     const int ganzhi = prop_int("debug.kpad.ls.ganzhi", 1);
@@ -1496,6 +1887,10 @@ public:
         g_is_aod = (proc.rfind("com.miui.aod", 0) == 0);
         if (!g_is_systemui && !g_is_aod) {
             api_->setOption(zygisk::DLCLOSE_MODULE_LIBRARY);
+            return;
+        }
+        if (prop_int("debug.kpad.suite.en", 1) == 0) {
+            logi("disabled by debug.kpad.suite.en=0 in %s", proc.c_str());
             return;
         }
         const int sb_en = prop_int("debug.kpad.sb.en", 1);

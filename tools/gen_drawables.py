@@ -40,11 +40,11 @@ MID_D = arc_path(10.0, 14.50, 5.15, 1.82)
 OUT_D = arc_path(10.0, 14.50, 8.95, 1.82)
 
 HOLLOW_BODY_D = (
-    "M5.2,4.2 H20.2 A3.2,3.2 0 0,1 23.4,7.4 V12.6 A3.2,3.2 0 0,1 20.2,15.8 "
-    "H5.2 A3.2,3.2 0 0,1 2.0,12.6 V7.4 A3.2,3.2 0 0,1 5.2,4.2 Z"
+    "M5.5,4.2 H19.9 A3.5,3.5 0 0,1 23.4,7.7 V12.3 A3.5,3.5 0 0,1 19.9,15.8 "
+    "H5.5 A3.5,3.5 0 0,1 2.0,12.3 V7.7 A3.5,3.5 0 0,1 5.5,4.2 Z"
 )
 
-HOLLOW_CAP_D = "M24.4,8.0 A1.4,2.0 0 0,1 24.4,12.0 Z"
+HOLLOW_CAP_D = "M24.2,7.8 A1.55,2.2 0 0,1 24.2,12.2 Z"
 
 HOLLOW_BOLT_D = (
     "M4.55,5.05 C4.67,5.05 4.74,5.17 4.69,5.28 L3.72,9.30 H5.48 "
@@ -492,7 +492,611 @@ def main() -> None:
     )
     count += 8
 
-    print(f"generated {count} drawables in {out_dir}")
+    # =========================================================================
+    # Control Center & QS SF Symbols (v2.5.0)
+    # =========================================================================
+    cc_out_dir = os.path.join(root, "overlay_cc", "res", "drawable")
+    os.makedirs(cc_out_dir, exist_ok=True)
+    night_out_dir = os.path.join(root, "overlay", "res", "drawable-night")
+    os.makedirs(night_out_dir, exist_ok=True)
+
+    def xform(paths_xml: str, dst_vp: float, visual_size: float,
+              cx: float | None = None, cy: float | None = None) -> str:
+        s = visual_size / 20.0
+        tx = (dst_vp / 2.0 if cx is None else cx) - 12.0 * s
+        ty = (dst_vp / 2.0 if cy is None else cy) - 12.0 * s
+        return (
+            f'    <group android:translateX="{tx:.3f}" android:translateY="{ty:.3f}" '
+            f'android:scaleX="{s:.4f}" android:scaleY="{s:.4f}">\n'
+            f'{paths_xml}'
+            f'    </group>\n'
+        )
+
+    def write_avd(out_path: str, w_str: str, h_str: str, vp_w: int, vp_h: int,
+                  inner_body: str) -> None:
+        px = vp_w / 2.0
+        py = vp_h / 2.0
+        xml = (
+            '<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"\n'
+            '    xmlns:aapt="http://schemas.android.com/aapt">\n'
+            '    <aapt:attr name="android:drawable">\n'
+            '        <vector\n'
+            f'            android:width="{w_str}"\n'
+            f'            android:height="{h_str}"\n'
+            f'            android:viewportWidth="{vp_w}"\n'
+            f'            android:viewportHeight="{vp_h}">\n'
+            f'            <group android:name="icon_root" android:pivotX="{px:.1f}" android:pivotY="{py:.1f}">\n'
+            f'{inner_body}'
+            '            </group>\n'
+            '        </vector>\n'
+            '    </aapt:attr>\n'
+            '    <target android:name="icon_root">\n'
+            '        <aapt:attr name="android:animation">\n'
+            '            <set>\n'
+            '                <objectAnimator\n'
+            '                    android:duration="160"\n'
+            '                    android:propertyName="scaleX"\n'
+            '                    android:valueFrom="0.90"\n'
+            '                    android:valueTo="1.0"\n'
+            '                    android:valueType="floatType" />\n'
+            '                <objectAnimator\n'
+            '                    android:duration="160"\n'
+            '                    android:propertyName="scaleY"\n'
+            '                    android:valueFrom="0.90"\n'
+            '                    android:valueTo="1.0"\n'
+            '                    android:valueType="floatType" />\n'
+            '            </set>\n'
+            '        </aapt:attr>\n'
+            '    </target>\n'
+            '</animated-vector>\n'
+        )
+        with open(out_path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(xml)
+
+    def write_vec_str(out_path: str, w_str: str, h_str: str, vp_w: int, vp_h: int,
+                      body: str) -> None:
+        xml = (
+            '<vector xmlns:android="http://schemas.android.com/apk/res/android"\n'
+            f'    android:width="{w_str}"\n'
+            f'    android:height="{h_str}"\n'
+            f'    android:viewportWidth="{vp_w}"\n'
+            f'    android:viewportHeight="{vp_h}">\n'
+            f'{body}'
+            '</vector>\n'
+        )
+        with open(out_path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(xml)
+
+    def stroke_arc(cx: float, cy: float, r: float, deg0: float, deg1: float,
+                   sw: float, color: str) -> str:
+        a0, a1 = math.radians(deg0), math.radians(deg1)
+        x0, y0 = cx + r * math.cos(a0), cy + r * math.sin(a0)
+        x1, y1 = cx + r * math.cos(a1), cy + r * math.sin(a1)
+        large = 1 if abs(deg1 - deg0) > 180 else 0
+        sweep = 1 if deg1 > deg0 else 0
+        return (
+            f'        <path android:strokeColor="{color}" android:strokeWidth="{sw}" '
+            f'android:strokeLineCap="round" android:fillColor="#00000000" '
+            f'android:pathData="M{x0:.3f},{y0:.3f} A{r:.3f},{r:.3f} 0 {large},{sweep} {x1:.3f},{y1:.3f}" />\n'
+        )
+
+    # ---- Canonical 24x24 SF Symbols Builders ----
+    def sf_sun(c: str) -> str:
+        rays = []
+        for k in range(8):
+            ang = math.radians(k * 45.0)
+            x0, y0 = 12.0 + 6.9 * math.cos(ang), 12.0 + 6.9 * math.sin(ang)
+            x1, y1 = 12.0 + 9.5 * math.cos(ang), 12.0 + 9.5 * math.sin(ang)
+            rays.append(f"M{x0:.3f},{y0:.3f} L{x1:.3f},{y1:.3f}")
+        return (
+            f'        <path android:fillColor="{c}" android:pathData="{dot_path(12.0, 12.0, 4.45)}" />\n'
+            f'        <path android:strokeColor="{c}" android:strokeWidth="2.15" '
+            f'android:strokeLineCap="round" android:fillColor="#00000000" '
+            f'android:pathData="{" ".join(rays)}" />\n'
+        )
+
+    def sf_speaker(c: str, muted: bool = False) -> str:
+        horn = (
+            "M3.0,9.4 H5.8 L10.2,5.6 C10.85,5.05 11.8,5.5 11.8,6.35 V17.65 "
+            "C11.8,18.5 10.85,18.95 10.2,18.4 L5.8,14.6 H3.0 "
+            "C2.35,14.6 1.9,14.15 1.9,13.5 V10.5 C1.9,9.85 2.35,9.4 3.0,9.4 Z"
+        )
+        if muted:
+            return (
+                f'        <path android:fillColor="{c}" android:pathData="{horn}" />\n'
+                f'        <path android:strokeColor="{c}" android:strokeWidth="2.0" '
+                f'android:strokeLineCap="round" android:fillColor="#00000000" '
+                f'android:pathData="M15.2,9.2 L20.8,14.8 M20.8,9.2 L15.2,14.8" />\n'
+            )
+        return (
+            f'        <path android:fillColor="{c}" android:pathData="{horn}" />\n'
+            + stroke_arc(11.6, 12.0, 3.6, -38, 38, 1.65, c)
+            + stroke_arc(11.6, 12.0, 6.2, -40, 40, 1.65, c)
+            + stroke_arc(11.6, 12.0, 8.8, -42, 42, 1.65, c)
+        )
+
+    def sf_forward(c: str) -> str:
+        d = (
+            "M2.8,7.25 C2.8,6.35 3.8,5.8 4.55,6.28 L11.55,10.75 "
+            "C12.22,11.18 12.22,12.18 11.55,12.61 L4.55,17.08 "
+            "C3.8,17.56 2.8,17.01 2.8,16.11 Z "
+            "M12.2,7.25 C12.2,6.35 13.2,5.8 13.95,6.28 L20.95,10.75 "
+            "C21.62,11.18 21.62,12.18 20.95,12.61 L13.95,17.08 "
+            "C13.2,17.56 12.2,17.01 12.2,16.11 Z"
+        )
+        return f'        <path android:fillColor="{c}" android:pathData="{d}" />\n'
+
+    def sf_backward(c: str) -> str:
+        d = (
+            "M21.2,7.25 C21.2,6.35 20.2,5.8 19.45,6.28 L12.45,10.75 "
+            "C11.78,11.18 11.78,12.18 12.45,12.61 L19.45,17.08 "
+            "C20.2,17.56 21.2,17.01 21.2,16.11 Z "
+            "M11.8,7.25 C11.8,6.35 10.8,5.8 10.05,6.28 L3.05,10.75 "
+            "C2.38,11.18 2.38,12.18 3.05,12.61 L10.05,17.08 "
+            "C10.8,17.56 11.8,17.01 11.8,16.11 Z"
+        )
+        return f'        <path android:fillColor="{c}" android:pathData="{d}" />\n'
+
+    def sf_play_d() -> str:
+        return (
+            "M6.5,5.3 C6.5,4.15 7.78,3.45 8.75,4.07 L19.1,10.77 "
+            "C19.98,11.34 19.98,12.66 19.1,13.23 L8.75,19.93 "
+            "C7.78,20.55 6.5,19.85 6.5,18.7 Z"
+        )
+
+    def sf_pause_d() -> str:
+        return (
+            "M7.1,4.8 H9.1 A1.4,1.4 0 0,1 10.5,6.2 V17.8 A1.4,1.4 0 0,1 9.1,19.2 "
+            "H7.1 A1.4,1.4 0 0,1 5.7,17.8 V6.2 A1.4,1.4 0 0,1 7.1,4.8 Z "
+            "M14.9,4.8 H16.9 A1.4,1.4 0 0,1 18.3,6.2 V17.8 A1.4,1.4 0 0,1 16.9,19.2 "
+            "H14.9 A1.4,1.4 0 0,1 13.5,17.8 V6.2 A1.4,1.4 0 0,1 14.9,4.8 Z"
+        )
+
+    def sf_airplay(c: str) -> str:
+        tri = (
+            "M11.15,13.25 C11.55,12.7 12.45,12.7 12.85,13.25 L16.7,18.4 "
+            "C17.15,19.0 16.72,19.85 15.96,19.85 H8.04 C7.28,19.85 6.85,19.0 7.3,18.4 Z"
+        )
+        return (
+            stroke_arc(12.0, 12.2, 3.1, -222, 42, 1.7, c)
+            + stroke_arc(12.0, 12.2, 5.8, -222, 42, 1.7, c)
+            + stroke_arc(12.0, 12.2, 8.5, -222, 42, 1.7, c)
+            + f'        <path android:fillColor="{c}" android:pathData="{tri}" />\n'
+        )
+
+    def sf_wifi(c: str) -> str:
+        return (
+            f'        <path android:fillColor="{c}" android:pathData="{dot_path(12.0, 18.2, 1.65)}" />\n'
+            f'        <path android:fillColor="{c}" android:pathData="{arc_path(12.0, 18.4, 5.2, 2.05)}" />\n'
+            f'        <path android:fillColor="{c}" android:pathData="{arc_path(12.0, 18.4, 9.0, 2.05)}" />\n'
+            f'        <path android:fillColor="{c}" android:pathData="{arc_path(12.0, 18.4, 12.8, 2.05)}" />\n'
+        )
+
+    def sf_cellular(c: str) -> str:
+        return (
+            f'        <path android:fillColor="{c}" android:pathData="{dot_path(12.0, 11.2, 1.75)}" />\n'
+            f'        <path android:strokeColor="{c}" android:strokeWidth="2.1" '
+            f'android:strokeLineCap="round" android:fillColor="#00000000" '
+            f'android:pathData="M12.0,12.8 V20.0" />\n'
+            + stroke_arc(12.0, 11.2, 4.8, -40, 40, 1.85, c)
+            + stroke_arc(12.0, 11.2, 8.2, -42, 42, 1.85, c)
+            + stroke_arc(12.0, 11.2, 4.8, 140, 220, 1.85, c)
+            + stroke_arc(12.0, 11.2, 8.2, 138, 222, 1.85, c)
+        )
+
+    def sf_bluetooth(c: str) -> str:
+        return (
+            f'        <path android:strokeColor="{c}" android:strokeWidth="2.0" '
+            f'android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000" '
+            f'android:pathData="M7.2,7.8 L16.8,16.0 L12.0,20.2 V3.8 L16.8,8.0 L7.2,16.2" />\n'
+        )
+
+    def sf_airplane(c: str) -> str:
+        d = (
+            "M21.0,12.0 C21.0,12.85 20.05,13.4 18.55,13.4 H13.15 L6.75,20.85 "
+            "C6.55,21.08 6.22,21.15 5.95,21.04 L5.0,20.68 C4.7,20.56 4.56,20.22 4.7,19.93 "
+            "L8.25,13.4 H4.35 L2.45,15.85 C2.32,16.02 2.1,16.08 1.9,16.02 L1.15,15.76 "
+            "C0.92,15.68 0.8,15.42 0.92,15.19 L2.65,12.0 L0.92,8.81 "
+            "C0.8,8.58 0.92,8.32 1.15,8.24 L1.9,7.98 C2.1,7.92 2.32,7.98 2.45,8.15 "
+            "L4.35,10.6 H8.25 L4.7,4.07 C4.56,3.78 4.7,3.44 5.0,3.32 L5.95,2.96 "
+            "C6.22,2.85 6.55,2.92 6.75,3.15 L13.15,10.6 H18.55 C20.05,10.6 21.0,11.15 21.0,12.0 Z"
+        )
+        return f'        <path android:fillColor="{c}" android:pathData="{d}" />\n'
+
+    def sf_hotspot(c: str) -> str:
+        return (
+            f'        <path android:strokeColor="{c}" android:strokeWidth="2.0" '
+            f'android:strokeLineCap="round" android:fillColor="#00000000" '
+            f'android:pathData="M11.3,8.6 A3.9,3.9 0 0,0 6.2,7.9 H5.8 A3.9,3.9 0 0,0 5.8,16.1 H6.2 A3.9,3.9 0 0,0 10.1,12.0" />\n'
+            f'        <path android:strokeColor="{c}" android:strokeWidth="2.0" '
+            f'android:strokeLineCap="round" android:fillColor="#00000000" '
+            f'android:pathData="M12.7,15.4 A3.9,3.9 0 0,0 17.8,16.1 H18.2 A3.9,3.9 0 0,0 18.2,7.9 H17.8 A3.9,3.9 0 0,0 13.9,12.0" />\n'
+        )
+
+    def sf_rotation_lock(c: str) -> str:
+        lock_body = (
+            "M9.0,11.0 H15.0 A1.4,1.4 0 0,1 16.4,12.4 V15.8 A1.4,1.4 0 0,1 15.0,17.2 "
+            "H9.0 A1.4,1.4 0 0,1 7.6,15.8 V12.4 A1.4,1.4 0 0,1 9.0,11.0 Z"
+        )
+        shackle = "M9.8,11.0 V9.0 A2.2,2.2 0 0,1 14.2,9.0 V11.0"
+        arrow_arc = "M19.5,11.5 A7.6,7.6 0 1,1 14.8,4.9"
+        arrow_head = "M15.4,3.1 L17.3,5.5 L14.1,6.4"
+        return (
+            f'        <path android:fillColor="{c}" android:pathData="{lock_body}" />\n'
+            f'        <path android:strokeColor="{c}" android:strokeWidth="1.65" '
+            f'android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="{shackle}" />\n'
+            f'        <path android:strokeColor="{c}" android:strokeWidth="1.85" '
+            f'android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="{arrow_arc}" />\n'
+            f'        <path android:strokeColor="{c}" android:strokeWidth="1.85" '
+            f'android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000" '
+            f'android:pathData="{arrow_head}" />\n'
+        )
+
+    def sf_dark_mode(c: str) -> str:
+        ring = dot_path(12.0, 12.0, 8.6)
+        half = "M12.0,3.4 A8.6,8.6 0 0,0 12.0,20.6 Z"
+        return (
+            f'        <path android:strokeColor="{c}" android:strokeWidth="2.0" '
+            f'android:fillColor="#00000000" android:pathData="{ring}" />\n'
+            f'        <path android:fillColor="{c}" android:pathData="{half}" />\n'
+        )
+
+    def sf_auto_brightness(c: str) -> str:
+        rays = []
+        for k in range(8):
+            ang = math.radians(k * 45.0)
+            x0, y0 = 12.0 + 7.6 * math.cos(ang), 12.0 + 7.6 * math.sin(ang)
+            x1, y1 = 12.0 + 9.7 * math.cos(ang), 12.0 + 9.7 * math.sin(ang)
+            rays.append(f"M{x0:.3f},{y0:.3f} L{x1:.3f},{y1:.3f}")
+        ring = dot_path(12.0, 12.0, 5.4)
+        letter_a = "M9.8,14.8 L12.0,9.1 L14.2,14.8 M10.6,13.1 H13.4"
+        return (
+            f'        <path android:strokeColor="{c}" android:strokeWidth="1.85" '
+            f'android:strokeLineCap="round" android:fillColor="#00000000" '
+            f'android:pathData="{" ".join(rays)}" />\n'
+            f'        <path android:strokeColor="{c}" android:strokeWidth="1.8" '
+            f'android:fillColor="#00000000" android:pathData="{ring}" />\n'
+            f'        <path android:strokeColor="{c}" android:strokeWidth="1.65" '
+            f'android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000" '
+            f'android:pathData="{letter_a}" />\n'
+        )
+
+    def sf_moon(c: str) -> str:
+        d = moon_path(11.0, 12.4, 8.2, 14.6, 9.2, 6.8)
+        return f'        <path android:fillColor="{c}" android:pathData="{d}" />\n'
+
+    def sf_bell(c: str, slash: bool = False) -> str:
+        if not slash:
+            bell = (
+                "M12.0,3.2 C8.7,3.2 6.4,5.7 6.2,9.1 L5.9,13.2 C5.8,14.4 5.2,15.5 4.3,16.2 "
+                "C3.8,16.6 4.1,17.4 4.75,17.4 H19.25 C19.9,17.4 20.2,16.6 19.7,16.2 "
+                "C18.8,15.5 18.2,14.4 18.1,13.2 L17.8,9.1 C17.6,5.7 15.3,3.2 12.0,3.2 Z"
+            )
+            clapper = "M9.6,18.4 H14.4 C14.1,19.7 13.15,20.5 12.0,20.5 C10.85,20.5 9.9,19.7 9.6,18.4 Z"
+            return (
+                f'        <path android:fillColor="{c}" android:pathData="{bell}" />\n'
+                f'        <path android:fillColor="{c}" android:pathData="{clapper}" />\n'
+            )
+        slash_bar = (
+            "M3.9,4.2 C4.2,3.9 4.7,3.9 5.0,4.2 L19.8,19.0 "
+            "C20.1,19.3 20.1,19.8 19.8,20.1 C19.5,20.4 19.0,20.4 18.7,20.1 "
+            "L3.9,5.3 C3.6,5.0 3.6,4.5 3.9,4.2 Z"
+        )
+        top_bell = (
+            "M12.0,3.2 C15.3,3.2 17.6,5.7 17.8,9.1 L18.1,13.2 "
+            "C18.15,14.0 18.45,14.8 18.9,15.4 L8.1,4.6 C9.2,3.7 10.5,3.2 12.0,3.2 Z"
+        )
+        bot_bell = (
+            "M6.1,8.8 L14.7,17.4 H4.75 C4.1,17.4 3.8,16.6 4.3,16.2 "
+            "C5.2,15.5 5.8,14.4 5.9,13.2 Z"
+        )
+        clapper = "M9.6,18.4 H14.4 C14.1,19.7 13.15,20.5 12.0,20.5 C10.85,20.5 9.9,19.7 9.6,18.4 Z"
+        return (
+            f'        <path android:fillColor="{c}" android:pathData="{slash_bar}" />\n'
+            f'        <path android:fillColor="{c}" android:pathData="{top_bell}" />\n'
+            f'        <path android:fillColor="{c}" android:pathData="{bot_bell}" />\n'
+            f'        <path android:fillColor="{c}" android:pathData="{clapper}" />\n'
+        )
+
+    def sf_vibrate(c: str) -> str:
+        phone = (
+            "M9.0,4.2 H15.0 A1.7,1.7 0 0,1 16.7,5.9 V18.1 A1.7,1.7 0 0,1 15.0,19.8 "
+            "H9.0 A1.7,1.7 0 0,1 7.3,18.1 V5.9 A1.7,1.7 0 0,1 9.0,4.2 Z"
+        )
+        waves = (
+            "M4.6,8.0 C3.9,9.2 3.9,14.8 4.6,16.0 M2.4,9.6 C1.8,10.6 1.8,13.4 2.4,14.4 "
+            "M19.4,8.0 C20.1,9.2 20.1,14.8 19.4,16.0 M21.6,9.6 C22.2,10.6 22.2,13.4 21.6,14.4"
+        )
+        return (
+            f'        <path android:strokeColor="{c}" android:strokeWidth="1.9" '
+            f'android:fillColor="#00000000" android:pathData="{phone}" />\n'
+            f'        <path android:strokeColor="{c}" android:strokeWidth="1.7" '
+            f'android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="{waves}" />\n'
+        )
+
+    def sf_power_save(c: str) -> str:
+        body = (
+            "M5.0,6.6 H17.2 A2.5,2.5 0 0,1 19.7,9.1 V14.9 A2.5,2.5 0 0,1 17.2,17.4 "
+            "H5.0 A2.5,2.5 0 0,1 2.5,14.9 V9.1 A2.5,2.5 0 0,1 5.0,6.6 Z"
+        )
+        cap = "M20.7,9.9 A1.4,2.1 0 0,1 20.7,14.1 Z"
+        plus = "M11.1,9.2 V14.8 M8.3,12.0 H13.9"
+        return (
+            f'        <path android:strokeColor="{c}" android:strokeWidth="1.8" '
+            f'android:fillColor="#00000000" android:pathData="{body}" />\n'
+            f'        <path android:fillColor="{c}" android:pathData="{cap}" />\n'
+            f'        <path android:strokeColor="{c}" android:strokeWidth="1.85" '
+            f'android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="{plus}" />\n'
+        )
+
+    def sf_flashlight(c: str, on: bool) -> str:
+        torch = (
+            "M7.8,7.0 H16.2 V9.1 L14.1,11.6 V20.0 C14.1,20.75 13.5,21.3 12.75,21.3 H11.25 "
+            "C10.5,21.3 9.9,20.75 9.9,20.0 V11.6 L7.8,9.1 Z"
+        )
+        rays = "M12.0,2.5 V4.9 M8.0,3.2 L9.2,5.1 M16.0,3.2 L14.8,5.1"
+        if on:
+            return (
+                f'        <path android:fillColor="{c}" android:pathData="{torch}" />\n'
+                f'        <path android:strokeColor="{c}" android:strokeWidth="1.75" '
+                f'android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="{rays}" />\n'
+            )
+        return (
+            f'        <path android:fillColor="{c}" android:pathData="{torch}" />\n'
+            f'        <path android:strokeColor="{c}" android:strokeWidth="1.9" '
+            f'android:strokeLineCap="round" android:fillColor="#00000000" '
+            f'android:pathData="M4.6,4.6 L19.4,19.4" />\n'
+        )
+
+    def sf_location(c: str) -> str:
+        d = (
+            "M19.8,4.2 C20.05,4.1 20.3,4.35 20.2,4.6 L13.4,20.4 "
+            "C13.26,20.72 12.78,20.66 12.7,20.32 L11.45,13.65 "
+            "C11.41,13.45 11.25,13.29 11.05,13.25 L4.38,12.0 "
+            "C4.04,11.92 3.98,11.44 4.3,11.3 Z"
+        )
+        return f'        <path android:fillColor="{c}" android:pathData="{d}" />\n'
+
+    def sf_screenshot(c: str) -> str:
+        corners = (
+            "M4.0,8.2 V5.6 A1.6,1.6 0 0,1 5.6,4.0 H8.2 "
+            "M15.8,4.0 H18.4 A1.6,1.6 0 0,1 20.0,5.6 V8.2 "
+            "M20.0,15.8 V18.4 A1.6,1.6 0 0,1 18.4,20.0 H15.8 "
+            "M8.2,20.0 H5.6 A1.6,1.6 0 0,1 4.0,18.4 V15.8"
+        )
+        inner = (
+            "M8.6,8.2 H15.4 A1.2,1.2 0 0,1 16.6,9.4 V14.6 A1.2,1.2 0 0,1 15.4,15.8 "
+            "H8.6 A1.2,1.2 0 0,1 7.4,14.6 V9.4 A1.2,1.2 0 0,1 8.6,8.2 Z"
+        )
+        return (
+            f'        <path android:strokeColor="{c}" android:strokeWidth="1.95" '
+            f'android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="{corners}" />\n'
+            f'        <path android:fillColor="{c}" android:pathData="{inner}" />\n'
+        )
+
+    def sf_lock(c: str) -> str:
+        body = (
+            "M6.8,10.2 H17.2 A2.0,2.0 0 0,1 19.2,12.2 V18.8 A2.0,2.0 0 0,1 17.2,20.8 "
+            "H6.8 A2.0,2.0 0 0,1 4.8,18.8 V12.2 A2.0,2.0 0 0,1 6.8,10.2 Z"
+        )
+        shackle = "M8.3,10.2 V7.4 A3.7,3.7 0 0,1 15.7,7.4 V10.2"
+        return (
+            f'        <path android:fillColor="{c}" android:pathData="{body}" />\n'
+            f'        <path android:strokeColor="{c}" android:strokeWidth="2.1" '
+            f'android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="{shackle}" />\n'
+        )
+
+    def sf_gear(c: str) -> str:
+        pts = []
+        n_teeth = 8
+        for i in range(n_teeth):
+            mid = i * (2.0 * math.pi / n_teeth)
+            for da, r in [(-0.22, 6.7), (-0.11, 9.2), (0.11, 9.2), (0.22, 6.7)]:
+                a = mid + da
+                pts.append((12.0 + r * math.cos(a), 12.0 + r * math.sin(a)))
+        outer = "M" + " L".join(f"{x:.2f},{y:.2f}" for x, y in pts) + " Z"
+        hole = dot_path(12.0, 12.0, 3.2)
+        return (
+            f'        <path android:fillColor="{c}" android:fillType="evenOdd" '
+            f'android:pathData="{outer} {hole}" />\n'
+        )
+
+    def write_media_toggle_avd(out_path: str, to_pause: bool) -> None:
+        play_a0, play_a1 = ("1.0", "0.0") if to_pause else ("0.0", "1.0")
+        pause_a0, pause_a1 = ("0.0", "1.0") if to_pause else ("1.0", "0.0")
+        s = 56.0 / 20.0
+        tx = 60.0 - 12.0 * s
+        ty = 60.0 - 12.0 * s
+        xml = (
+            '<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"\n'
+            '    xmlns:aapt="http://schemas.android.com/aapt">\n'
+            '    <aapt:attr name="android:drawable">\n'
+            '        <vector\n'
+            '            android:width="120dp"\n'
+            '            android:height="120dp"\n'
+            '            android:viewportWidth="120"\n'
+            '            android:viewportHeight="120">\n'
+            f'            <group android:translateX="{tx:.3f}" android:translateY="{ty:.3f}" '
+            f'android:scaleX="{s:.4f}" android:scaleY="{s:.4f}">\n'
+            f'                <path android:name="play_tri" android:fillColor="#ffffffff" '
+            f'android:fillAlpha="{play_a0}" android:pathData="{sf_play_d()}" />\n'
+            f'                <path android:name="pause_bars" android:fillColor="#ffffffff" '
+            f'android:fillAlpha="{pause_a0}" android:pathData="{sf_pause_d()}" />\n'
+            '            </group>\n'
+            '        </vector>\n'
+            '    </aapt:attr>\n'
+            '    <target android:name="play_tri">\n'
+            '        <aapt:attr name="android:animation">\n'
+            f'            <objectAnimator android:duration="160" android:propertyName="fillAlpha" '
+            f'android:valueFrom="{play_a0}" android:valueTo="{play_a1}" android:valueType="floatType" />\n'
+            '        </aapt:attr>\n'
+            '    </target>\n'
+            '    <target android:name="pause_bars">\n'
+            '        <aapt:attr name="android:animation">\n'
+            f'            <objectAnimator android:duration="160" android:propertyName="fillAlpha" '
+            f'android:valueFrom="{pause_a0}" android:valueTo="{pause_a1}" android:valueType="floatType" />\n'
+            '        </aapt:attr>\n'
+            '    </target>\n'
+            '</animated-vector>\n'
+        )
+        with open(out_path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(xml)
+
+    # ---- Part A: overlay_cc (miui.systemui.plugin) ----
+    cc_count = 0
+    write_avd(os.path.join(cc_out_dir, "ic_brightness_slider_animate_icon.xml"),
+              "102dp", "102dp", 102, 102, xform(sf_sun("#ff959595"), 102, 66))
+    write_vec_str(os.path.join(cc_out_dir, "ic_brightness_slider.xml"),
+                  "26dp", "26dp", 26, 26, xform(sf_sun("#ffffffff"), 26, 20))
+
+    write_avd(os.path.join(cc_out_dir, "ic_miui_volume_media_animate_icon.xml"),
+              "102dp", "102dp", 102, 102, xform(sf_speaker("#ff959595", False), 102, 66))
+    write_avd(os.path.join(cc_out_dir, "ic_miplay_volume_media_animate_icon.xml"),
+              "102dp", "102dp", 102, 102, xform(sf_speaker("#ff6e747b", False), 102, 66))
+    write_vec_str(os.path.join(cc_out_dir, "ic_miui_volume_media.xml"),
+                  "28dp", "28dp", 28, 28, xform(sf_speaker("#ffffffff", False), 28, 21))
+    write_vec_str(os.path.join(cc_out_dir, "ic_miui_volume_media_mute.xml"),
+                  "28dp", "28dp", 28, 28, xform(sf_speaker("#ffffffff", True), 28, 21))
+
+    write_avd(os.path.join(cc_out_dir, "ic_media_prev.xml"),
+              "120dp", "120dp", 120, 120, xform(sf_backward("#ffffffff"), 120, 52))
+    write_avd(os.path.join(cc_out_dir, "ic_media_next.xml"),
+              "120dp", "120dp", 120, 120, xform(sf_forward("#ffffffff"), 120, 52))
+    write_avd(os.path.join(cc_out_dir, "ic_media_play.xml"),
+              "120dp", "120dp", 120, 120,
+              xform(f'        <path android:fillColor="#ffffffff" android:pathData="{sf_play_d()}" />\n', 120, 56))
+    write_media_toggle_avd(os.path.join(cc_out_dir, "ic_media_play_animation.xml"), to_pause=False)
+    write_media_toggle_avd(os.path.join(cc_out_dir, "ic_media_pause_animation.xml"), to_pause=True)
+    write_avd(os.path.join(cc_out_dir, "miplay_detail_play.xml"),
+              "120dp", "120dp", 120, 120,
+              xform(f'        <path android:fillColor="#ffffffff" android:pathData="{sf_play_d()}" />\n', 120, 56))
+    write_avd(os.path.join(cc_out_dir, "miplay_detail_pause.xml"),
+              "120dp", "120dp", 120, 120,
+              xform(f'        <path android:fillColor="#ffffffff" android:pathData="{sf_pause_d()}" />\n', 120, 56))
+
+    write_vec_str(os.path.join(cc_out_dir, "miplay_view_prev.xml"),
+                  "76dp", "76dp", 76, 76, xform(sf_backward("#ffffffff"), 76, 38))
+    write_vec_str(os.path.join(cc_out_dir, "miplay_view_next.xml"),
+                  "76dp", "76dp", 76, 76, xform(sf_forward("#ffffffff"), 76, 38))
+    write_vec_str(os.path.join(cc_out_dir, "miplay_view_play.xml"),
+                  "76dp", "76dp", 76, 76,
+                  xform(f'        <path android:fillColor="#ffffffff" android:pathData="{sf_play_d()}" />\n', 76, 40))
+    write_vec_str(os.path.join(cc_out_dir, "miplay_view_pause.xml"),
+                  "76dp", "76dp", 76, 76,
+                  xform(f'        <path android:fillColor="#ffffffff" android:pathData="{sf_pause_d()}" />\n', 76, 40))
+
+    write_vec_str(os.path.join(cc_out_dir, "ic_media_device_default.xml"),
+                  "32dp", "32dp", 32, 32, xform(sf_airplay("#ffffffff"), 32, 22))
+    write_vec_str(os.path.join(cc_out_dir, "miplay_select_device.xml"),
+                  "32dp", "32dp", 32, 32, xform(sf_airplay("#ffffffff"), 32, 22))
+    write_vec_str(os.path.join(cc_out_dir, "ic_qs_cast_rect.xml"),
+                  "31dp", "31dp", 31, 31, xform(sf_airplay("#ffffffff"), 31, 22))
+    cc_count += 20
+
+    # ---- Part B: overlay (com.android.systemui) 16 QS Tile Groups ----
+    cc_avd_tiles = [
+        ("ic_cc_qs_wifi_on", sf_wifi("#ffffffff")),
+        ("ic_cc_qs_wifi_off", sf_wifi("#ffffffff")),
+        ("ic_cc_qs_cellular_on", sf_cellular("#ffffffff")),
+        ("ic_cc_qs_cellular_off", sf_cellular("#ffffffff")),
+        ("ic_cc_qs_bluetooth_on", sf_bluetooth("#ffffffff")),
+        ("ic_cc_qs_bluetooth_off", sf_bluetooth("#ffffffff")),
+        ("ic_cc_qs_airplane_on", sf_airplane("#ffffffff")),
+        ("ic_cc_qs_airplane_off", sf_airplane("#ffffffff")),
+        ("ic_cc_qs_hotspot_on", sf_hotspot("#ffffffff")),
+        ("ic_cc_qs_hotspot_off", sf_hotspot("#ffffffff")),
+        ("ic_cc_qs_rotation_lock_on", sf_rotation_lock("#ffffffff")),
+        ("ic_cc_qs_rotation_lock_off", sf_rotation_lock("#ffffffff")),
+        ("ic_cc_qs_night_mode_on", sf_dark_mode("#ffffffff")),
+        ("ic_cc_qs_night_mode_off", sf_dark_mode("#ffffffff")),
+        ("ic_cc_qs_auto_brightness_on", sf_auto_brightness("#ffffffff")),
+        ("ic_cc_qs_auto_brightness_off", sf_auto_brightness("#ffffffff")),
+        ("ic_cc_qs_quiet_on", sf_moon("#ff7767f9")),
+        ("ic_cc_qs_quiet_off", sf_moon("#ffffffff")),
+        ("ic_cc_qs_mute_on", sf_bell("#ffffffff", slash=True)),
+        ("ic_cc_qs_mute_off", sf_bell("#ffffffff", slash=False)),
+        ("ic_cc_qs_vibrate_on", sf_vibrate("#ffffffff")),
+        ("ic_cc_qs_vibrate_off", sf_vibrate("#ffffffff")),
+        ("ic_cc_qs_power_save_on", sf_power_save("#ffffffff")),
+        ("ic_cc_qs_power_save_off", sf_power_save("#ffffffff")),
+        ("ic_cc_qs_flashlight_on", sf_flashlight("#ffffffff", True)),
+        ("ic_cc_qs_flashlight_off", sf_flashlight("#ffffffff", False)),
+    ]
+    for name, glyph in cc_avd_tiles:
+        write_avd(os.path.join(out_dir, f"{name}.xml"), "204dp", "204dp", 204, 204,
+                  xform(glyph, 204, 78))
+        count += 1
+
+    cc_vec_tiles = [
+        ("ic_cc_qs_location_on", 35, 26, sf_location("#ffffffff")),
+        ("ic_cc_qs_location_off", 35, 26, sf_location("#ffffffff")),
+        ("ic_cc_qs_gps_on", 26, 20, sf_location("#ffffffff")),
+        ("ic_cc_qs_gps_off", 26, 20, sf_location("#ffffffff")),
+        ("ic_cc_qs_screen_shot_off", 35, 26, sf_screenshot("#ffffffff")),
+        ("ic_cc_qs_screen_lock_off", 35, 26, sf_lock("#ffffffff")),
+        ("ic_cc_qs_settings", 35, 26, sf_gear("#ffffffff")),
+    ]
+    for name, vp, vis, glyph in cc_vec_tiles:
+        write_vec_str(os.path.join(out_dir, f"{name}.xml"), f"{vp}dp", f"{vp}dp", vp, vp,
+                      xform(glyph, vp, vis))
+        count += 1
+
+    # Secondary/legacy ic_qs_* tiles (exact root type, dp, vp, day/night colors)
+    DAY_DIS = "#ff5c5d5e"
+    NIGHT_DIS = "#ccffffff"
+    EN_COL = "#ffffffff"
+
+    def emit_qs(name: str, is_avd: bool, dp: str, vp: int, vis: float,
+                builder, mode: str) -> None:
+        nonlocal count
+        if mode == "en":
+            body = xform(builder(EN_COL), vp, vis)
+            p = os.path.join(out_dir, f"{name}.xml")
+            (write_avd if is_avd else write_vec_str)(p, dp, dp, vp, vp, body)
+            count += 1
+        elif mode == "dis":
+            for target_dir, col in [(out_dir, DAY_DIS), (night_out_dir, NIGHT_DIS)]:
+                body = xform(builder(col), vp, vis)
+                p = os.path.join(target_dir, f"{name}.xml")
+                (write_avd if is_avd else write_vec_str)(p, dp, dp, vp, vp, body)
+                count += 1
+        elif mode == "dark0c":
+            body = xform(builder("#ff0c0c0c"), vp, vis)
+            p = os.path.join(out_dir, f"{name}.xml")
+            (write_avd if is_avd else write_vec_str)(p, dp, dp, vp, vp, body)
+            count += 1
+
+    emit_qs("ic_qs_wifi_on", True, "21.33dp", 44, 34, sf_wifi, "dark0c")
+    emit_qs("ic_qs_wifi_off", True, "21.33dp", 44, 34, sf_wifi, "dark0c")
+    emit_qs("ic_qs_data_on", True, "21.33dp", 64, 50, sf_cellular, "dis")
+    emit_qs("ic_qs_data_off", True, "21.33dp", 64, 50, sf_cellular, "en")
+    emit_qs("ic_qs_data_disabled", False, "21.33dp", 64, 50, sf_cellular, "dis")
+    emit_qs("ic_qs_bluetooth_on", True, "21.33dp", 108, 84, sf_bluetooth, "en")
+    emit_qs("ic_qs_bluetooth_off", True, "21.33dp", 108, 84, sf_bluetooth, "dis")
+    emit_qs("ic_qs_hotspot_enabled", False, "21.33dp", 30, 23, sf_hotspot, "en")
+    emit_qs("ic_qs_hotspot_disabled", False, "21.33dp", 30, 23, sf_hotspot, "dis")
+    emit_qs("ic_qs_auto_rotate_enabled", True, "21.33dp", 64, 50, sf_rotation_lock, "dis")
+    emit_qs("ic_qs_auto_rotate_disabled", True, "21.33dp", 64, 50, sf_rotation_lock, "dis")
+    emit_qs("ic_qs_night_mode_on", False, "21.33dp", 64, 50, sf_dark_mode, "en")
+    emit_qs("ic_qs_night_mode_off", False, "21.33dp", 64, 50, sf_dark_mode, "dis")
+    emit_qs("ic_qs_brightness_auto", True, "21.33dp", 64, 50, sf_auto_brightness, "dis")
+    emit_qs("ic_qs_brightness_manual", True, "21.33dp", 64, 50, sf_auto_brightness, "en")
+    emit_qs("ic_qs_dnd_on", True, "46dp", 130, 60, sf_moon, "dis")
+    emit_qs("ic_qs_dnd_off", True, "21.33dp", 64, 50, sf_moon, "en")
+    emit_qs("ic_qs_mute_on", True, "21.33dp", 64, 50, lambda c: sf_bell(c, True), "en")
+    emit_qs("ic_qs_mute_off", True, "21.33dp", 64, 50, lambda c: sf_bell(c, False), "dis")
+    emit_qs("ic_qs_vibrate_on", True, "46dp", 130, 60, sf_vibrate, "dis")
+    emit_qs("ic_qs_vibrate_off", True, "21.33dp", 64, 50, sf_vibrate, "en")
+    emit_qs("ic_qs_battery_saver_on", True, "21.33dp", 64, 50, sf_power_save, "dis")
+    emit_qs("ic_qs_battery_saver_off", True, "21.33dp", 64, 50, sf_power_save, "en")
+    emit_qs("ic_qs_flashlight_enabled", True, "21.33dp", 64, 50, lambda c: sf_flashlight(c, True), "dis")
+    emit_qs("ic_qs_flashlight_disabled", True, "21.33dp", 64, 50, lambda c: sf_flashlight(c, False), "dis")
+    emit_qs("ic_qs_dual_location_enabled", False, "21.33dp", 64, 50, sf_location, "en")
+    emit_qs("ic_qs_dual_location_disabled", False, "21.33dp", 64, 50, sf_location, "dis")
+    emit_qs("ic_qs_screenshot", False, "21.33dp", 64, 50, sf_screenshot, "dis")
+    emit_qs("ic_qs_screenlock", False, "21.33dp", 64, 50, sf_lock, "dis")
+
+    print(f"generated {count} drawables in {out_dir} and {cc_count} drawables in {cc_out_dir}")
 
 
 if __name__ == "__main__":

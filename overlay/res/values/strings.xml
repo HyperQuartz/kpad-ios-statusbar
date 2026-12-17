@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="status_bar_clock_date_format">EEE MMM d</string>
+    <string name="status_bar_clock_date_format_12">EEE MMM d</string>
     <string name="status_bar_clock_date_time_format">HH:mm  EEE MMM d</string>
+    <string name="status_bar_clock_date_time_format_12">h:mm  EEE MMM d</string>
 </resources>

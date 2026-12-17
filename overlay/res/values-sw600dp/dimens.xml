@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <dimen name="statusbar_wifi_generation_size">0sp</dimen>
-    <dimen name="status_bar_padding_start">8.0dp</dimen>
-    <dimen name="status_bar_padding_end">8.0dp</dimen>
+    <dimen name="rounded_corner_content_padding">30.0dp</dimen>
+    <dimen name="status_bar_padding_start">12.0dp</dimen>
+    <dimen name="status_bar_padding_end">12.0dp</dimen>
 </resources>

@@ -65,6 +65,9 @@ if mount --rbind /product/overlay "$MIRROR" 2>/dev/null || mount --bind /product
         mount -o remount,ro /product/overlay 2>/dev/null
         if [ -s /product/overlay/KpadIosStatusBarOverlay.apk ] && [ -s /product/overlay/KpadIosControlCenterOverlay.apk ] && [ -s /product/overlay/DevicesOverlay.apk ]; then
             MNT_OK=1
+            MOD_VER=$(sed -n 's/^version=//p' "$MODDIR/module.prop" 2>/dev/null | head -n 1)
+            setprop debug.kpad.suite.statusbar "${MOD_VER:-v2.5.1}"
+            setprop debug.kpad.cc.rro 1
             echo "tmpfs magic-mount /product/overlay ok"
         else
             echo "ERROR: verification failed after mount; rolling back"
@@ -81,5 +84,6 @@ else
 fi
 
 if [ "$MNT_OK" -ne 1 ]; then
+    setprop debug.kpad.cc.rro 0
     echo "ERROR: magic-mount /product/overlay failed; keeping stock overlays"
 fi
